@@ -85,6 +85,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 }
 .segmented button:hover { color: var(--text); }
 .segmented button.on { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(43,36,32,.06); }
+#themeToggle { margin-left: 8px; }
 .segmented.small button { height: 20px; padding: 0 8px; font-size: 11px; }
 
 .pill {
@@ -362,6 +363,10 @@ select.sel:focus { border-color: var(--accent); }
       <div class="segmented" id="modeToggle">
         <button data-mode="edit" title="Edit (P)"><i data-icon="pen"></i>Edit</button>
         <button data-mode="play" title="Play test (P)"><i data-icon="play"></i>Play</button>
+      </div>
+      <div class="segmented" id="themeToggle" title="Preview the board in a game theme (rules and level files are the same)">
+        <button data-theme="knit">Knit</button>
+        <button data-theme="gummy">Gummy</button>
       </div>
     </div>
     <div class="tb-right">
@@ -869,6 +874,27 @@ const YARN = {
   plum: '#8E6C9E', teal: '#4E8C93', terra: '#C8643F', cream: '#F1E6D2',
 };
 const YARN_KEYS = Object.keys(YARN);
+
+/* Game themes the board can be previewed in. Same palette keys, rules and level JSON;
+   only the drawing changes. Matches the Unity skins (Knit & Knot, Gummy Pop). */
+const THEMES = {
+  knit: {
+    palette: YARN, ringW: 4.6, page: '#FAF8F5', shadow: 'rgba(80,50,25,0.17)',
+    hoop: { edge: '#8C6B26', body: '#C9A24A', light: '#F2DD9A' },
+  },
+  gummy: {
+    palette: {
+      rose: '#FF4F6D', sky: '#3FA2F7', honey: '#FFC93C', sage: '#8FD14F',
+      plum: '#A65CE0', teal: '#2EC4B6', terra: '#FF8A3D', cream: '#FFF1DC',
+    },
+    ringW: 5.2, page: '#FFF1EC', shadow: 'rgba(160,40,80,0.16)',
+    hoop: { edge: '#B8701A', body: '#F2A93B', light: '#FFF0C0' },
+  },
+};
+const THEME_KEY = 'ringpuzzle.level-editor.theme';
+let themeName = (() => { try { return THEMES[localStorage.getItem(THEME_KEY)] ? localStorage.getItem(THEME_KEY) : 'knit'; } catch { return 'knit'; } })();
+let theme = THEMES[themeName];
+const gummy = () => themeName === 'gummy';
 const RING_W = 4.6;                 // drawn yarn thickness (rules use 3.8 for collisions)
 const ROD_W = 3.0;
 const HOOP_TUBE = 2.2;
@@ -876,6 +902,7 @@ const HOOP_GAP = { min: 5, max: 12, ideal: 8 };
 const UNLINKED_GAP = 8;             // unlinked rims closer than this read as linked
 const hoopRadius = gap => Math.max(5, gap / 2 + 3);
 const STATE_LIMIT = 400000;
+const MIN_SPIN_CLICKS = 3;          // 135°: shorter spins feel too easy (playtest feedback, Dec 2026)
 const STORAGE_KEY = 'knitknot.level-editor.v1';
 const BOARD_BOUNDS = { x0: 0, y0: 0, x1: 100, y1: 120 };
 const DIRS8 = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -1047,19 +1074,19 @@ function sampleLevels() {
       tutorial: ['Drag the ring to spin it. Bring its gap to the hoop!'],
       pieces: [
         { id: 'B', k: 'loop', x: 50, y: 34, r: 14, c: 'rose', item: 'gem' },
-        { id: 'K', k: 'arc', x: 50, y: 66, r: 10, g: 315, c: 'honey' },
+        { id: 'K', k: 'arc', x: 50, y: 66, r: 10, g: 45, c: 'honey' },
       ],
       links: [{ a: 'K', b: 'B', t: 'hoop' }],
     }),
     L({
       id: 'glasses', name: 'Sunglasses', idea: 'Direction',
-      teach: 'Spin each lens the short way, toward the bridge.',
-      aha: 'Left lens clockwise, right lens anticlockwise. One click each.',
+      teach: 'Spin each lens round until its gap reaches the bridge.',
+      aha: 'Left lens clockwise, right lens anticlockwise: each gap goes the long way round to the bridge.',
       tutorial: ['Spin the left lens toward the bridge.', 'Now the right lens. This one turns the other way!'],
       pieces: [
-        { id: 'L', k: 'arc', x: 24, y: 60, r: 12, g: 315, c: 'sky' },
+        { id: 'L', k: 'arc', x: 24, y: 60, r: 12, g: 225, c: 'sky' },
         { id: 'B', k: 'loop', x: 50, y: 60, r: 6, c: 'honey', item: 'gem' },
-        { id: 'R', k: 'arc', x: 76, y: 60, r: 12, g: 225, c: 'sky' },
+        { id: 'R', k: 'arc', x: 76, y: 60, r: 12, g: 315, c: 'sky' },
       ],
       links: [{ a: 'L', b: 'B', t: 'hoop' }, { a: 'R', b: 'B', t: 'hoop' }],
     }),
@@ -1083,7 +1110,7 @@ function sampleLevels() {
       tutorial: ['The needle pins the body, so it cannot spin. Tap the needle out first.', 'Free to spin! Bring the gap up to the hoop.'],
       pieces: [
         { id: 'H', k: 'loop', x: 50, y: 24, r: 9, c: 'sky', item: 'gem' },
-        { id: 'B', k: 'arc', x: 50, y: 54, r: 13, g: 315, c: 'sky' },
+        { id: 'B', k: 'arc', x: 50, y: 54, r: 13, g: 45, c: 'sky' },
         { id: 'A', k: 'rod', x1: 22, y1: 54, x2: 78, y2: 54, ex: -1, ey: 0, c: 'terra' },
       ],
       links: [{ a: 'B', b: 'H', t: 'hoop' }, { a: 'A', b: 'B', t: 'hoop' }],
@@ -1309,6 +1336,13 @@ function validate(lv, result) {
     else if (result.error) add('error', 'Solver error: ' + result.error);
     else if (!result.solved && result.capped) add('warn', `No solution found within ${STATE_LIMIT.toLocaleString()} states. Too open to prove; simplify it.`);
     else if (!result.solved) add('error', 'Unsolvable: no sequence of moves clears the board.');
+    else {
+      // a one- or two-click spin doesn't feel earned: start the gap further from its hoop
+      for (const m of result.path || []) {
+        if (!m.slide && m.steps < MIN_SPIN_CLICKS)
+          add('warn', `Spin ${m.piece} is only ${m.steps * 45}°. Start its gap at least ${MIN_SPIN_CLICKS * 45}° from the hoop so the spin feels earned.`, [m.piece]);
+      }
+    }
   }
 
   for (const [id, n] of counts) {
@@ -1503,7 +1537,7 @@ function mix(a, b, t) {
 }
 function yarnTones(key) {
   if (colorCache.has(key)) return colorCache.get(key);
-  const base = YARN[key] || YARN.rose;
+  const base = theme.palette[key] || theme.palette.rose;
   const t = { base, edge: mix(base, '#2A170C', key === 'cream' ? 0.42 : 0.5), dark: mix(base, '#2A170C', 0.28), light: mix(base, '#FFFFFF', 0.45) };
   colorCache.set(key, t);
   return t;
@@ -1513,6 +1547,7 @@ function yarnTones(key) {
    DRAWING — everything below draws in board units (ctx already transformed).
    ========================================================================== */
 function drawBoard(c, oval) {
+  if (gummy()) return drawJellyPlate(c, oval);
   const { cx, cy, rx, ry } = oval;
   c.save();
   // soft drop shadow
@@ -1551,9 +1586,83 @@ function drawBoard(c, oval) {
   c.restore();
 }
 
+// Gummy Pop's board: a strawberry-milk jelly with a wavy rim on a clear glass cake stand.
+function drawJellyPlate(c, oval) {
+  const { cx, cy, rx, ry } = oval;
+  c.save();
+  c.fillStyle = 'rgba(170,60,100,0.10)';
+  c.beginPath(); c.ellipse(cx + 0.6, cy + 2.4, rx + 5, ry + 5, 0, 0, Math.PI * 2); c.fill();
+  // glass plate
+  c.fillStyle = 'rgba(235,240,255,0.55)'; c.strokeStyle = 'rgba(170,175,200,0.7)'; c.lineWidth = 0.6;
+  c.beginPath(); c.ellipse(cx, cy, rx + 4.6, ry + 4.6, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+  // wavy jelly rim
+  const wave = (k, amp) => {
+    c.beginPath();
+    for (let i = 0; i <= 96; i++) {
+      const a = i / 96 * Math.PI * 2, w = 1 + amp * Math.sin(a * 14);
+      const x = cx + Math.cos(a) * (rx + k) * w, y = cy + Math.sin(a) * (ry + k) * w;
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.closePath();
+  };
+  wave(2.4, 0.018); c.fillStyle = '#F98FB0'; c.fill();
+  // flat glossy top
+  const g = c.createRadialGradient(cx - rx * 0.25, cy - ry * 0.35, 2, cx, cy, Math.max(rx, ry) * 1.05);
+  g.addColorStop(0, '#FFE3EC'); g.addColorStop(0.7, '#FFC6D6'); g.addColorStop(1, '#FBA9C3');
+  wave(-0.8, 0.012); c.fillStyle = g; c.fill();
+  // highlights and bubbles
+  c.lineCap = 'round'; c.lineWidth = 1.1; c.strokeStyle = 'rgba(255,255,255,0.75)';
+  c.beginPath(); c.ellipse(cx, cy, rx + 1.2, ry + 1.2, 0, Math.PI * 1.08, Math.PI * 1.38); c.stroke();
+  c.lineWidth = 0.6; c.strokeStyle = 'rgba(255,255,255,0.6)';
+  c.beginPath(); c.ellipse(cx, cy, rx + 4.2, ry + 4.2, 0, Math.PI * 1.15, Math.PI * 1.6); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let i = 0; i < 14; i++) {
+    const a = i * 2.39996, k = 0.82 + (i % 3) * 0.05;
+    c.beginPath(); c.arc(cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k, 0.25 + (i % 2) * 0.2, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+}
+
+// A gummy band along a circle: glossy translucent jelly with a white glint and a dusting of sugar.
+function gummyArc(c, x, y, r, a0, a1, colorKey, caps, full) {
+  const t = yarnTones(colorKey), W = theme.ringW;
+  const A0 = deg2rad(a0), A1 = deg2rad(a1);
+  const arc = (rr, b0 = A0, b1 = A1) => { c.beginPath(); if (full) c.arc(x, y, rr, 0, Math.PI * 2); else c.arc(x, y, rr, b0, b1); };
+  c.lineCap = caps ? 'round' : 'butt';
+  arc(r); c.lineWidth = W + 0.5; c.strokeStyle = mix(t.base, '#7A1E3A', 0.35); c.stroke();
+  arc(r); c.lineWidth = W; c.strokeStyle = t.base; c.stroke();
+  // light glows through the middle of the jelly
+  arc(r - W * 0.05); c.lineWidth = W * 0.45; c.strokeStyle = mix(t.base, '#FFFFFF', 0.3); c.globalAlpha *= 0.7; c.stroke(); c.globalAlpha /= 0.7;
+  // crisp glint along the upper-left of the rim
+  c.lineCap = 'round';
+  arc(r - W * 0.22, full ? 0 : A0, full ? Math.PI * 2 : A1);
+  c.lineWidth = 0.55; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
+  // sugar
+  const span = full ? 360 : a1 - a0, n = Math.max(6, Math.round(span / 360 * 2 * Math.PI * r / 1.6));
+  c.fillStyle = 'rgba(255,255,255,0.75)';
+  for (let k = 0; k < n; k++) {
+    const a = deg2rad(a0 + (k + 0.5) * span / n), o = ((k * 37) % 7 - 3) / 3 * W * 0.32;
+    c.beginPath(); c.arc(x + Math.cos(a) * (r + o), y + Math.sin(a) * (r + o), 0.18, 0, Math.PI * 2); c.fill();
+  }
+}
+
+// A kawaii face on the rim (gummy only): opposite an arc's opening, at the top of a loop.
+function drawFace(c, p) {
+  const a = deg2rad(p.k === 'arc' ? p.g + 180 : -90);
+  const fx = p.x + Math.cos(a) * p.r, fy = p.y + Math.sin(a) * p.r;
+  c.fillStyle = 'rgba(255,120,150,0.6)';
+  for (const s of [-1, 1]) { c.beginPath(); c.ellipse(fx + s * 2.1, fy + 0.75, 0.6, 0.32, 0, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = '#3A1A20';
+  for (const s of [-1, 1]) { c.beginPath(); c.ellipse(fx + s * 1.6, fy - 0.3, 0.45, 0.6, 0, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = '#FFFFFF';
+  for (const s of [-1, 1]) { c.beginPath(); c.arc(fx + s * 1.6 - 0.15, fy - 0.5, 0.15, 0, Math.PI * 2); c.fill(); }
+  c.beginPath(); c.arc(fx, fy + 0.1, 0.75, deg2rad(20), deg2rad(160)); c.lineWidth = 0.36; c.lineCap = 'round'; c.strokeStyle = '#3A1A20'; c.stroke();
+}
+
 // One stretch of yarn along a circle, angles in degrees clockwise. Chevrons sit on a fixed
 // phase per ring so a re-drawn segment (over a hoop or needle) lines up with the ring below.
 function yarnArc(c, x, y, r, a0, a1, colorKey, caps, full) {
+  if (gummy()) return gummyArc(c, x, y, r, a0, a1, colorKey, caps, full);
   const t = yarnTones(colorKey);
   const A0 = deg2rad(a0), A1 = deg2rad(a1);
   const path = () => { c.beginPath(); if (full) c.arc(x, y, r, 0, Math.PI * 2); else c.arc(x, y, r, A0, A1); };
@@ -1592,7 +1701,7 @@ function yarnArc(c, x, y, r, a0, a1, colorKey, caps, full) {
 
 const GAP_HALF = Rules.GAP / 2;
 function drawRingShadow(c, p) {
-  c.lineWidth = RING_W + 0.8; c.strokeStyle = 'rgba(80,50,25,0.17)'; c.lineCap = 'round';
+  c.lineWidth = theme.ringW + 0.8; c.strokeStyle = theme.shadow; c.lineCap = 'round';
   c.beginPath();
   if (p.k === 'arc') c.arc(p.x + 0.5, p.y + 1.5, p.r, deg2rad(p.g + GAP_HALF), deg2rad(p.g + 360 - GAP_HALF));
   else c.arc(p.x + 0.5, p.y + 1.5, p.r, 0, Math.PI * 2);
@@ -1623,6 +1732,7 @@ function drawRod(c, p, showArrow) {
   const e = rodEnds(p);
   const len = Math.hypot(e.tx - e.bx, e.ty - e.by);
   if (len < 0.5) return;
+  if (gummy()) { drawCandyStick(c, e, len); if (showArrow) drawRodArrow(c, e, len); return; }
   const ux = (e.tx - e.bx) / len, uy = (e.ty - e.by) / len, nx = -uy, ny = ux, w = ROD_W / 2;
   const taper = Math.min(6, len * 0.35);
   const sx = e.tx - ux * taper, sy = e.ty - uy * taper;
@@ -1645,7 +1755,41 @@ function drawRod(c, p, showArrow) {
   c.beginPath(); c.arc(kx, ky, 3.1, 0, Math.PI * 2);
   c.fillStyle = t.base; c.fill(); c.lineWidth = 0.45; c.strokeStyle = t.edge; c.stroke();
   c.beginPath(); c.arc(kx - 0.9, ky - 1.0, 1.0, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,0.45)'; c.fill();
-  if (showArrow) {
+  if (showArrow) drawRodArrow(c, e, len);
+}
+
+// Gummy Pop's needle: a peppermint stick with a red candy knob and a rounded tip.
+function drawCandyStick(c, e, len) {
+  const ux = (e.tx - e.bx) / len, uy = (e.ty - e.by) / len, nx = -uy, ny = ux, w = ROD_W / 2;
+  c.save();
+  c.beginPath();
+  c.moveTo(e.bx + nx * w, e.by + ny * w); c.lineTo(e.tx - ux * w + nx * w * 0.8, e.ty - uy * w + ny * w * 0.8);
+  c.quadraticCurveTo(e.tx + ux * w * 0.4, e.ty + uy * w * 0.4, e.tx - ux * w - nx * w * 0.8, e.ty - uy * w - ny * w * 0.8);
+  c.lineTo(e.bx - nx * w, e.by - ny * w); c.closePath();
+  c.fillStyle = '#FFF6F4'; c.fill();
+  c.save(); c.clip();
+  // diagonal red stripes
+  c.strokeStyle = '#E8333F'; c.lineWidth = 0.9;
+  c.beginPath();
+  for (let d = -2; d < len + 2; d += 2.2) {
+    c.moveTo(e.bx + ux * d + nx * w * 1.4, e.by + uy * d + ny * w * 1.4);
+    c.lineTo(e.bx + ux * (d + 1.6) - nx * w * 1.4, e.by + uy * (d + 1.6) - ny * w * 1.4);
+  }
+  c.stroke();
+  c.restore();
+  c.lineWidth = 0.3; c.strokeStyle = '#B0222E'; c.stroke();
+  c.beginPath(); c.moveTo(e.bx + nx * w * 0.5, e.by + ny * w * 0.5); c.lineTo(e.tx - ux * 2 + nx * w * 0.45, e.ty - uy * 2 + ny * w * 0.45);
+  c.lineWidth = 0.4; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
+  const kx = e.bx - ux * 1.4, ky = e.by - uy * 1.4;
+  c.beginPath(); c.arc(kx, ky, 2.6, 0, Math.PI * 2); c.fillStyle = '#E8333F'; c.fill();
+  c.lineWidth = 0.35; c.strokeStyle = '#9E1B27'; c.stroke();
+  c.beginPath(); c.arc(kx - 0.8, ky - 0.9, 0.85, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,0.7)'; c.fill();
+  c.restore();
+}
+
+function drawRodArrow(c, e, len) {
+  const ux = (e.tx - e.bx) / len, uy = (e.ty - e.by) / len, nx = -uy, ny = ux;
+  {
     const ax = e.tx + ux * 3.2, ay = e.ty + uy * 3.2;
     c.beginPath();
     c.moveTo(ax - ux * 1.6 + nx * 1.7, ay - uy * 1.6 + ny * 1.7); c.lineTo(ax, ay); c.lineTo(ax - ux * 1.6 - nx * 1.7, ay - uy * 1.6 - ny * 1.7);
@@ -1682,7 +1826,7 @@ function drawHoopRing(c, x, y, R, tone, cracked) {
 // A brass hoop threaded through both rims: over A's rim on one side, under B's on the other.
 function drawHoopLink(c, l, popT) {
   const R = hoopRadiusFor(l) * (1 + (popT || 0) * 0.6);
-  const tone = l.t === 'frost' ? ICE : BRASS;
+  const tone = l.t === 'frost' ? ICE : theme.hoop;
   drawHoopRing(c, l.x, l.y, R, tone, l.t === 'frost' && l.hp < 2);
   if (popT) return;
   const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y;
@@ -1744,6 +1888,23 @@ function drawGem(c, x, y, s) {
   c.restore();
 }
 
+// Gummy Pop's collectible: a little strawberry gummy bear.
+function drawGummyBear(c, x, y, s) {
+  c.save();
+  c.fillStyle = '#FF4F6D'; c.strokeStyle = '#B8223F'; c.lineWidth = s * 0.06;
+  const blob = (bx, by, rx, ry) => { c.beginPath(); c.ellipse(x + bx * s, y + by * s, rx * s, ry * s, 0, 0, Math.PI * 2); c.fill(); c.stroke(); };
+  blob(-0.42, 0.55, 0.22, 0.2); blob(0.42, 0.55, 0.22, 0.2);      // feet
+  blob(0, 0.25, 0.5, 0.48);                                        // body
+  blob(-0.5, 0.05, 0.18, 0.16); blob(0.5, 0.05, 0.18, 0.16);       // arms
+  blob(-0.32, -0.72, 0.17, 0.17); blob(0.32, -0.72, 0.17, 0.17);   // ears
+  blob(0, -0.45, 0.42, 0.36);                                      // head
+  c.fillStyle = 'rgba(255,255,255,0.6)';
+  c.beginPath(); c.ellipse(x - 0.15 * s, y - 0.6 * s, 0.14 * s, 0.08 * s, -0.5, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#3A1A20';
+  for (const k of [-1, 1]) { c.beginPath(); c.arc(x + k * 0.14 * s, y - 0.47 * s, 0.05 * s, 0, Math.PI * 2); c.fill(); }
+  c.restore();
+}
+
 function drawKey(c, x, y, s) {
   c.save(); c.translate(x, y); c.rotate(-0.35);
   c.lineCap = 'round'; c.lineJoin = 'round';
@@ -1763,7 +1924,7 @@ function drawKey(c, x, y, s) {
 function drawItem(c, p) {
   if (!p.item) return;
   const s = clamp(p.r * 0.42, 2.6, 6);
-  if (p.item === 'gem') drawGem(c, p.x, p.y, s);
+  if (p.item === 'gem') (gummy() ? drawGummyBear : drawGem)(c, p.x, p.y, s);
   else if (p.item === 'key') drawKey(c, p.x, p.y, s * 1.1);
 }
 
@@ -1801,10 +1962,12 @@ function editScene(lv) {
 }
 
 function drawScene(c, scene, opts = {}) {
+  c.setLineDash([]);   // the grid leaves a dash pattern set
   const rings = scene.pieces.filter(isRing), rods = scene.pieces.filter(p => !isRing(p));
   rings.forEach(p => withPiece(c, p, () => drawRingShadow(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawRing(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawItem(c, p)));
+  if (gummy()) rings.forEach(p => withPiece(c, p, () => drawFace(c, p)));
 
   const ringLinks = scene.links.filter(l => isRing(l.a) && isRing(l.b));
   const rodLinks = scene.links.filter(l => !isRing(l.a) || !isRing(l.b));
@@ -1847,7 +2010,7 @@ function render() {
   const c = ctx, lv = cur();
   c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   c.clearRect(0, 0, view.w, view.h);
-  c.fillStyle = '#FAF8F5'; c.fillRect(0, 0, view.w, view.h);
+  c.fillStyle = theme.page; c.fillRect(0, 0, view.w, view.h);
   if (!lv) return;
 
   const boardT = () => c.setTransform(view.dpr * view.scale, 0, 0, view.dpr * view.scale, view.dpr * view.ox, view.dpr * view.oy);
@@ -3350,7 +3513,7 @@ function segmented(options, get, set, small) {
 
 function swatches(get, set) {
   return el('div', { class: 'swatches' }, YARN_KEYS.map(k =>
-    el('button', { class: 'swatch' + (get() === k ? ' on' : ''), style: `background:${YARN[k]}`, title: k, onclick: () => { set(k); changed({ structure: true }); } })));
+    el('button', { class: 'swatch' + (get() === k ? ' on' : ''), style: `background:${theme.palette[k]}`, title: k, onclick: () => { set(k); changed({ structure: true }); } })));
 }
 
 const DIR_NAMES = { 0: 'right', 45: 'down-right', 90: 'down', 135: 'down-left', 180: 'left', 225: 'up-left', 270: 'up', 315: 'up-right' };
@@ -3633,6 +3796,17 @@ const compact = n => (n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k'
 /* ==========================================================================
    MODE
    ========================================================================== */
+function setTheme(name) {
+  if (!THEMES[name]) return;
+  themeName = name; theme = THEMES[name];
+  try { localStorage.setItem(THEME_KEY, name); } catch { /* private mode: just don't remember */ }
+  colorCache.clear();
+  document.querySelectorAll('#themeToggle button').forEach(b => b.classList.toggle('on', b.dataset.theme === name));
+  renderPalette();
+  renderInspector(true);
+  requestRender();
+}
+
 function setMode(mode) {
   if (mode === ui.mode) return;
   if (mode === 'play') { commit(); setTool('select'); }
@@ -4123,6 +4297,7 @@ window.addEventListener('blur', () => { pointer.space = false; });
 function wireChrome() {
   hydrateIcons(document);
   document.querySelectorAll('#modeToggle button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  document.querySelectorAll('#themeToggle button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)));
   document.querySelectorAll('#canvasTools [data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool, b.dataset.tool === 'link' ? 'hoop' : undefined)));
   $('undoBtn').onclick = undo;
   $('redoBtn').onclick = redo;
@@ -4160,7 +4335,7 @@ function boot() {
     project.name = 'Chapter 1';
     markAllClean();
   }
-  renderPalette();
+  setTheme(themeName);
   resetHistory();
   document.querySelectorAll('#modeToggle button').forEach(b => b.classList.toggle('on', b.dataset.mode === ui.mode));
   setTool('select');
