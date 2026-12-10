@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Knit &amp; Knot · Level Editor</title>
+<title>Gummy Pop · Level Editor</title>
 <style>
 /* ==========================================================================
    Look: neutral studio tool. Hairlines, one accent, dense 12px UI.
@@ -46,12 +46,26 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 #app { display: grid; grid-template-rows: 44px 1fr 24px; height: 100%; }
 
 /* ---------- top bar ---------- */
+/* Three columns that may shrink to nothing, so a crowded side squeezes its own contents
+   (project name, solver pill) instead of spilling over the centre toggle. */
 .topbar {
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
   background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 8px 0 12px; gap: 12px; min-width: 0;
 }
 .tb-left, .tb-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tb-left > .btn, .tb-right > .btn, .tb-right > .vsep { flex: none; }
 .tb-right { justify-content: flex-end; }
+#solverPill { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+#solverPill .dot { flex: none; }
+#solverPill .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1180px) {
+  #saveBtn span { display: none; }
+  #saveBtn { width: 28px; padding: 0; justify-content: center; }
+}
+@media (max-width: 1000px) {
+  .brand .sep, #projectName { display: none; }
+  #modeToggle button { padding: 0 9px; }
+}
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: 8px; white-space: nowrap; }
 .brand svg.i { color: var(--accent); }
 .brand-name { font-weight: 600; }
@@ -85,7 +99,6 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 }
 .segmented button:hover { color: var(--text); }
 .segmented button.on { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(43,36,32,.06); }
-#themeToggle { margin-left: 8px; }
 .segmented.small button { height: 20px; padding: 0 8px; font-size: 11px; }
 
 .pill {
@@ -350,7 +363,7 @@ select.sel:focus { border-color: var(--accent); }
     <div class="tb-left">
       <div class="brand">
         <i data-icon="logo"></i>
-        <span class="brand-name">Knit &amp; Knot</span>
+        <span class="brand-name">Gummy Pop</span>
         <span class="sep">/</span>
         <span id="projectName" title="Project (chapter folder)">Chapter 1</span>
         <span id="dirtyDot" class="dirty-dot" title="Unsaved changes" hidden></span>
@@ -363,10 +376,6 @@ select.sel:focus { border-color: var(--accent); }
       <div class="segmented" id="modeToggle">
         <button data-mode="edit" title="Edit (P)"><i data-icon="pen"></i>Edit</button>
         <button data-mode="play" title="Play test (P)"><i data-icon="play"></i>Play</button>
-      </div>
-      <div class="segmented" id="themeToggle" title="Preview the board in a game theme (rules and level files are the same)">
-        <button data-theme="knit">Knit</button>
-        <button data-theme="gummy">Gummy</button>
       </div>
     </div>
     <div class="tb-right">
@@ -869,40 +878,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Rules;
 /* ==========================================================================
    CONSTANTS + SMALL HELPERS
    ========================================================================== */
-const YARN = {
-  rose: '#D98C95', sky: '#5B7FB3', honey: '#E0A93B', sage: '#8DAA6B',
-  plum: '#8E6C9E', teal: '#4E8C93', terra: '#C8643F', cream: '#F1E6D2',
+// Gummy Pop's candy colours. The keys are what level JSON stores in each piece's "c".
+const CANDY = {
+  rose: '#FF4F6D', sky: '#3FA2F7', honey: '#FFC93C', sage: '#8FD14F',
+  plum: '#A65CE0', teal: '#2EC4B6', terra: '#FF8A3D', cream: '#FFF1DC',
 };
-const YARN_KEYS = Object.keys(YARN);
-
-/* Game themes the board can be previewed in. Same palette keys, rules and level JSON;
-   only the drawing changes. Matches the Unity skins (Knit & Knot, Gummy Pop). */
-const THEMES = {
-  knit: {
-    palette: YARN, ringW: 4.6, page: '#FAF8F5', shadow: 'rgba(80,50,25,0.17)',
-    hoop: { edge: '#8C6B26', body: '#C9A24A', light: '#F2DD9A' },
-  },
-  gummy: {
-    palette: {
-      rose: '#FF4F6D', sky: '#3FA2F7', honey: '#FFC93C', sage: '#8FD14F',
-      plum: '#A65CE0', teal: '#2EC4B6', terra: '#FF8A3D', cream: '#FFF1DC',
-    },
-    ringW: 5.2, page: '#FFF1EC', shadow: 'rgba(160,40,80,0.16)',
-    hoop: { edge: '#B8701A', body: '#F2A93B', light: '#FFF0C0' },
-  },
-};
-const THEME_KEY = 'ringpuzzle.level-editor.theme';
-let themeName = (() => { try { return THEMES[localStorage.getItem(THEME_KEY)] ? localStorage.getItem(THEME_KEY) : 'knit'; } catch { return 'knit'; } })();
-let theme = THEMES[themeName];
-const gummy = () => themeName === 'gummy';
-const RING_W = 4.6;                 // drawn yarn thickness (rules use 3.8 for collisions)
+const COLOR_KEYS = Object.keys(CANDY);
+const PAGE_BG = '#FFF1EC';
+const RING_SHADOW = 'rgba(160,40,80,0.16)';
+const RING_W = 5.2;                 // drawn gummy thickness (rules use 3.8 for collisions)
 const ROD_W = 3.0;
-const HOOP_TUBE = 2.2;
 const HOOP_GAP = { min: 5, max: 12, ideal: 8 };
 const UNLINKED_GAP = 8;             // unlinked rims closer than this read as linked
-const hoopRadius = gap => Math.max(5, gap / 2 + 3);
 const STATE_LIMIT = 400000;
 const MIN_SPIN_CLICKS = 3;          // 135°: shorter spins feel too easy (playtest feedback, Dec 2026)
+// Legacy "knitknot" names (here, the IndexedDB store, the folder picker id and the
+// window.KnitKnotEditor console handle) are kept so work saved by earlier versions still loads.
 const STORAGE_KEY = 'knitknot.level-editor.v1';
 const BOARD_BOUNDS = { x0: 0, y0: 0, x1: 100, y1: 120 };
 const DIRS8 = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -941,7 +932,7 @@ const ICON_PATHS = {
   loop: '<circle cx="8" cy="8" r="5"/>',
   arc: '<path d="M12.92 7.13A5 5 0 1 1 8.87 3.08"/>',
   needle: '<path d="M4.4 11.6L13 3M13 3l-.7 2.6M13 3l-2.6.7"/><circle cx="3.3" cy="12.7" r="1.5"/>',
-  hoop: '<circle cx="3.9" cy="8" r="2.6"/><circle cx="12.1" cy="8" r="2.6"/><circle cx="8" cy="8" r="2.3"/>',
+  hoop: '<circle cx="3.9" cy="8" r="2.6"/><circle cx="12.1" cy="8" r="2.6"/><path d="M8 8L6.2 5.4v5.2zM8 8l1.8-2.6v5.2z"/>',
   gear: '<circle cx="8" cy="8" r="1.8"/><path d="M8 2v1.8M8 12.2V14M2 8h1.8M12.2 8H14M3.8 3.8l1.3 1.3M10.9 10.9l1.3 1.3M3.8 12.2l1.3-1.3M10.9 5.1l1.3-1.3"/><circle cx="8" cy="8" r="4.2"/>',
   frost: '<path d="M8 1.8v12.4M2.6 4.9l10.8 6.2M2.6 11.1l10.8-6.2M6.4 2.9L8 4.4l1.6-1.5M6.4 13.1L8 11.6l1.6 1.5"/>',
   lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7M8 9.6v1.4"/>',
@@ -1017,7 +1008,7 @@ const numOr = (v, d) => (v === '' || v == null || !isFinite(+v) ? d : +v);
 
 function normalizePiece(raw) {
   const k = raw.k === 'arc' || raw.k === 'rod' ? raw.k : 'loop';
-  const p = { id: String(raw.id ?? '').trim(), k, c: YARN[raw.c] ? raw.c : (k === 'rod' ? 'terra' : 'rose') };
+  const p = { id: String(raw.id ?? '').trim(), k, c: CANDY[raw.c] ? raw.c : (k === 'rod' ? 'terra' : 'rose') };
   if (k === 'rod') {
     Object.assign(p, { x1: numOr(raw.x1, 20), y1: numOr(raw.y1, 60), x2: numOr(raw.x2, 80), y2: numOr(raw.y2, 60), ex: numOr(raw.ex, 1), ey: numOr(raw.ey, 0) });
   } else {
@@ -1092,7 +1083,7 @@ function sampleLevels() {
     }),
     L({
       id: 'marshmallows', name: 'Marshmallows', idea: 'Tap a needle',
-      teach: 'Knitting needles are straight. Tap one to pull it out.',
+      teach: 'Candy sticks are straight. Tap one to pull it out.',
       aha: 'One pull and the whole stack drops.',
       tutorial: ['Needles are straight. Just tap one to pull it out!'],
       pieces: [
@@ -1105,7 +1096,7 @@ function sampleLevels() {
     }),
     L({
       id: 'snowman', name: 'Snowman', idea: 'Pins',
-      teach: "A needle through a ring pins it. A pinned ring won't spin.",
+      teach: "A candy stick through a ring pins it. A pinned ring won't spin.",
       aha: 'Needle first, then the spin.',
       tutorial: ['The needle pins the body, so it cannot spin. Tap the needle out first.', 'Free to spin! Bring the gap up to the hoop.'],
       pieces: [
@@ -1535,10 +1526,10 @@ function mix(a, b, t) {
   const A = hexToRgb(a), B = hexToRgb(b);
   return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
 }
-function yarnTones(key) {
+function candyTones(key) {
   if (colorCache.has(key)) return colorCache.get(key);
-  const base = theme.palette[key] || theme.palette.rose;
-  const t = { base, edge: mix(base, '#2A170C', key === 'cream' ? 0.42 : 0.5), dark: mix(base, '#2A170C', 0.28), light: mix(base, '#FFFFFF', 0.45) };
+  const base = CANDY[key] || CANDY.rose;
+  const t = { base, rim: mix(base, '#7A1E3A', 0.35), glow: mix(base, '#FFFFFF', 0.3) };
   colorCache.set(key, t);
   return t;
 }
@@ -1546,48 +1537,9 @@ function yarnTones(key) {
 /* ==========================================================================
    DRAWING — everything below draws in board units (ctx already transformed).
    ========================================================================== */
-function drawBoard(c, oval) {
-  if (gummy()) return drawJellyPlate(c, oval);
-  const { cx, cy, rx, ry } = oval;
-  c.save();
-  // soft drop shadow
-  c.fillStyle = 'rgba(90,60,30,0.10)';
-  c.beginPath(); c.ellipse(cx + 0.6, cy + 2.2, rx + 3.2, ry + 3.2, 0, 0, Math.PI * 2); c.fill();
-  // fabric
-  c.fillStyle = '#F4EBDC';
-  c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); c.fill();
-  // quilting: diamond stitches clipped to the fabric
-  c.save();
-  c.beginPath(); c.ellipse(cx, cy, rx - 1.5, ry - 1.5, 0, 0, Math.PI * 2); c.clip();
-  const g = c.createRadialGradient(cx, cy - ry * 0.3, 4, cx, cy, Math.max(rx, ry) * 1.1);
-  g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(160,120,80,0.08)');
-  c.fillStyle = g; c.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
-  const span = Math.max(rx, ry) * 2 + 20, step = 11;
-  c.lineWidth = 0.42; c.strokeStyle = 'rgba(150,110,75,0.30)'; c.setLineDash([1.5, 1.1]);
-  c.beginPath();
-  for (let d = -span; d <= span; d += step) {
-    c.moveTo(cx + d - span, cy - span); c.lineTo(cx + d + span, cy + span);
-    c.moveTo(cx + d + span, cy - span); c.lineTo(cx + d - span, cy + span);
-  }
-  c.stroke();
-  c.setLineDash([]);
-  c.restore();
-  // stitched inner border
-  c.lineWidth = 0.45; c.strokeStyle = 'rgba(150,110,75,0.45)'; c.setLineDash([1.6, 1.2]);
-  c.beginPath(); c.ellipse(cx, cy, rx - 3.2, ry - 3.2, 0, 0, Math.PI * 2); c.stroke();
-  c.setLineDash([]);
-  // wooden embroidery hoop
-  c.lineWidth = 4.2; c.strokeStyle = '#8D6440';
-  c.beginPath(); c.ellipse(cx, cy, rx + 1.6, ry + 1.6, 0, 0, Math.PI * 2); c.stroke();
-  c.lineWidth = 3.2; c.strokeStyle = '#C39466';
-  c.beginPath(); c.ellipse(cx, cy, rx + 1.6, ry + 1.6, 0, 0, Math.PI * 2); c.stroke();
-  c.lineWidth = 0.7; c.strokeStyle = 'rgba(255,236,205,0.7)';
-  c.beginPath(); c.ellipse(cx, cy, rx + 0.8, ry + 0.8, 0, Math.PI * 1.05, Math.PI * 1.75); c.stroke();
-  c.restore();
-}
 
-// Gummy Pop's board: a strawberry-milk jelly with a wavy rim on a clear glass cake stand.
-function drawJellyPlate(c, oval) {
+// The board: a strawberry-milk jelly with a wavy rim on a clear glass cake stand.
+function drawBoard(c, oval) {
   const { cx, cy, rx, ry } = oval;
   c.save();
   c.fillStyle = 'rgba(170,60,100,0.10)';
@@ -1623,16 +1575,18 @@ function drawJellyPlate(c, oval) {
   c.restore();
 }
 
-// A gummy band along a circle: glossy translucent jelly with a white glint and a dusting of sugar.
-function gummyArc(c, x, y, r, a0, a1, colorKey, caps, full) {
-  const t = yarnTones(colorKey), W = theme.ringW;
+// One stretch of gummy band along a circle, angles in degrees clockwise: glossy translucent
+// jelly with a white glint and a dusting of sugar. Also used to redraw a short piece of rim
+// over something that dips under it, so the sugar sits on the same spots every time.
+function candyArc(c, x, y, r, a0, a1, colorKey, caps, full) {
+  const t = candyTones(colorKey), W = RING_W;
   const A0 = deg2rad(a0), A1 = deg2rad(a1);
   const arc = (rr, b0 = A0, b1 = A1) => { c.beginPath(); if (full) c.arc(x, y, rr, 0, Math.PI * 2); else c.arc(x, y, rr, b0, b1); };
   c.lineCap = caps ? 'round' : 'butt';
-  arc(r); c.lineWidth = W + 0.5; c.strokeStyle = mix(t.base, '#7A1E3A', 0.35); c.stroke();
+  arc(r); c.lineWidth = W + 0.5; c.strokeStyle = t.rim; c.stroke();
   arc(r); c.lineWidth = W; c.strokeStyle = t.base; c.stroke();
   // light glows through the middle of the jelly
-  arc(r - W * 0.05); c.lineWidth = W * 0.45; c.strokeStyle = mix(t.base, '#FFFFFF', 0.3); c.globalAlpha *= 0.7; c.stroke(); c.globalAlpha /= 0.7;
+  arc(r - W * 0.05); c.lineWidth = W * 0.45; c.strokeStyle = t.glow; c.globalAlpha *= 0.7; c.stroke(); c.globalAlpha /= 0.7;
   // crisp glint along the upper-left of the rim
   c.lineCap = 'round';
   arc(r - W * 0.22, full ? 0 : A0, full ? Math.PI * 2 : A1);
@@ -1646,7 +1600,7 @@ function gummyArc(c, x, y, r, a0, a1, colorKey, caps, full) {
   }
 }
 
-// A kawaii face on the rim (gummy only): opposite an arc's opening, at the top of a loop.
+// A kawaii face on the rim: opposite an arc's opening, at the top of a loop.
 function drawFace(c, p) {
   const a = deg2rad(p.k === 'arc' ? p.g + 180 : -90);
   const fx = p.x + Math.cos(a) * p.r, fy = p.y + Math.sin(a) * p.r;
@@ -1659,62 +1613,22 @@ function drawFace(c, p) {
   c.beginPath(); c.arc(fx, fy + 0.1, 0.75, deg2rad(20), deg2rad(160)); c.lineWidth = 0.36; c.lineCap = 'round'; c.strokeStyle = '#3A1A20'; c.stroke();
 }
 
-// One stretch of yarn along a circle, angles in degrees clockwise. Chevrons sit on a fixed
-// phase per ring so a re-drawn segment (over a hoop or needle) lines up with the ring below.
-function yarnArc(c, x, y, r, a0, a1, colorKey, caps, full) {
-  if (gummy()) return gummyArc(c, x, y, r, a0, a1, colorKey, caps, full);
-  const t = yarnTones(colorKey);
-  const A0 = deg2rad(a0), A1 = deg2rad(a1);
-  const path = () => { c.beginPath(); if (full) c.arc(x, y, r, 0, Math.PI * 2); else c.arc(x, y, r, A0, A1); };
-  c.lineCap = caps ? 'round' : 'butt';
-  path(); c.lineWidth = RING_W + 0.7; c.strokeStyle = t.edge; c.stroke();
-  path(); c.lineWidth = RING_W; c.strokeStyle = t.base; c.stroke();
-  // tube shading: darker outer band, light inner sheen
-  c.beginPath(); if (full) c.arc(x, y, r + RING_W * 0.3, 0, Math.PI * 2); else c.arc(x, y, r + RING_W * 0.3, A0, A1);
-  c.lineWidth = RING_W * 0.28; c.strokeStyle = t.dark; c.globalAlpha *= 0.35; c.stroke(); c.globalAlpha /= 0.35;
-  c.beginPath(); if (full) c.arc(x, y, r - RING_W * 0.2, 0, Math.PI * 2); else c.arc(x, y, r - RING_W * 0.2, A0, A1);
-  c.lineWidth = 0.55; c.strokeStyle = t.light; c.globalAlpha *= 0.8; c.stroke(); c.globalAlpha /= 0.8;
-  // braided chevrons
-  const n = Math.max(8, Math.round(2 * Math.PI * r / 2.3)), stepDeg = 360 / n;
-  const capPad = caps ? (1.4 / r) * 180 / Math.PI : 0;
-  c.lineWidth = 0.5; c.strokeStyle = t.edge; c.lineCap = 'round'; c.lineJoin = 'round';
-  c.globalAlpha *= 0.5;
-  c.beginPath();
-  for (let k = 0; k < n; k++) {
-    let a = k * stepDeg;
-    if (!full) {
-      let rel = Rules.wrap360(a - a0);
-      const span = a1 - a0;
-      if (rel < capPad || rel > span - capPad) continue;
-      a = a0 + rel;
-    }
-    const ra = deg2rad(a), cs = Math.cos(ra), sn = Math.sin(ra);
-    const px = x + cs * r, py = y + sn * r, tx = -sn, ty = cs;
-    const h = RING_W * 0.32, back = 0.75;
-    c.moveTo(px + cs * h - tx * back, py + sn * h - ty * back);
-    c.lineTo(px + tx * 0.45, py + ty * 0.45);
-    c.lineTo(px - cs * h - tx * back, py - sn * h - ty * back);
-  }
-  c.stroke();
-  c.globalAlpha /= 0.5;
-}
-
 const GAP_HALF = Rules.GAP / 2;
 function drawRingShadow(c, p) {
-  c.lineWidth = theme.ringW + 0.8; c.strokeStyle = theme.shadow; c.lineCap = 'round';
+  c.lineWidth = RING_W + 0.8; c.strokeStyle = RING_SHADOW; c.lineCap = 'round';
   c.beginPath();
   if (p.k === 'arc') c.arc(p.x + 0.5, p.y + 1.5, p.r, deg2rad(p.g + GAP_HALF), deg2rad(p.g + 360 - GAP_HALF));
   else c.arc(p.x + 0.5, p.y + 1.5, p.r, 0, Math.PI * 2);
   c.stroke();
 }
 function drawRing(c, p) {
-  if (p.k === 'arc') yarnArc(c, p.x, p.y, p.r, p.g + GAP_HALF, p.g + 360 - GAP_HALF, p.c, true, false);
-  else yarnArc(c, p.x, p.y, p.r, 0, 360, p.c, false, true);
+  if (p.k === 'arc') candyArc(c, p.x, p.y, p.r, p.g + GAP_HALF, p.g + 360 - GAP_HALF, p.c, true, false);
+  else candyArc(c, p.x, p.y, p.r, 0, 360, p.c, false, true);
 }
 // Redraw a short piece of a ring's rim on top of something (over-crossing).
 function drawRingCrossing(c, p, angDeg, halfSpanDeg) {
   if (p.k === 'arc' && Rules.angleDiff(angDeg, p.g) < GAP_HALF + halfSpanDeg * 0.6) return;
-  yarnArc(c, p.x, p.y, p.r, angDeg - halfSpanDeg, angDeg + halfSpanDeg, p.c, false, false);
+  candyArc(c, p.x, p.y, p.r, angDeg - halfSpanDeg, angDeg + halfSpanDeg, p.c, false, false);
 }
 
 function rodEnds(p) {
@@ -1724,42 +1638,15 @@ function rodEnds(p) {
 
 function drawRodShadow(c, p) {
   const e = rodEnds(p);
-  c.lineWidth = ROD_W + 0.8; c.lineCap = 'round'; c.strokeStyle = 'rgba(80,50,25,0.2)';
+  c.lineWidth = ROD_W + 0.8; c.lineCap = 'round'; c.strokeStyle = 'rgba(120,40,60,0.2)';
   c.beginPath(); c.moveTo(e.bx + 0.5, e.by + 1.6); c.lineTo(e.tx + 0.5, e.ty + 1.6); c.stroke();
 }
 
+// A candy stick (the "rod" piece): a peppermint stick with a red candy knob and a rounded tip.
 function drawRod(c, p, showArrow) {
   const e = rodEnds(p);
   const len = Math.hypot(e.tx - e.bx, e.ty - e.by);
   if (len < 0.5) return;
-  if (gummy()) { drawCandyStick(c, e, len); if (showArrow) drawRodArrow(c, e, len); return; }
-  const ux = (e.tx - e.bx) / len, uy = (e.ty - e.by) / len, nx = -uy, ny = ux, w = ROD_W / 2;
-  const taper = Math.min(6, len * 0.35);
-  const sx = e.tx - ux * taper, sy = e.ty - uy * taper;
-  const grad = c.createLinearGradient(e.bx + nx * w, e.by + ny * w, e.bx - nx * w, e.by - ny * w);
-  grad.addColorStop(0, '#8C5E39'); grad.addColorStop(0.3, '#D8AA79'); grad.addColorStop(0.55, '#C79368'); grad.addColorStop(1, '#7E5332');
-  c.beginPath();
-  c.moveTo(e.bx + nx * w, e.by + ny * w);
-  c.lineTo(sx + nx * w, sy + ny * w);
-  c.quadraticCurveTo(e.tx - ux * taper * 0.3 + nx * w * 0.35, e.ty - uy * taper * 0.3 + ny * w * 0.35, e.tx, e.ty);
-  c.quadraticCurveTo(e.tx - ux * taper * 0.3 - nx * w * 0.35, e.ty - uy * taper * 0.3 - ny * w * 0.35, sx - nx * w, sy - ny * w);
-  c.lineTo(e.bx - nx * w, e.by - ny * w);
-  c.closePath();
-  c.fillStyle = grad; c.fill();
-  c.lineWidth = 0.35; c.strokeStyle = '#5E3B22'; c.lineJoin = 'round'; c.stroke();
-  // grain sheen
-  c.beginPath(); c.moveTo(e.bx + nx * w * 0.45, e.by + ny * w * 0.45); c.lineTo(sx + nx * w * 0.4, sy + ny * w * 0.4);
-  c.lineWidth = 0.45; c.strokeStyle = 'rgba(255,235,205,0.55)'; c.stroke();
-  // knob in the needle's yarn colour
-  const t = yarnTones(p.c), kx = e.bx - ux * 1.4, ky = e.by - uy * 1.4;
-  c.beginPath(); c.arc(kx, ky, 3.1, 0, Math.PI * 2);
-  c.fillStyle = t.base; c.fill(); c.lineWidth = 0.45; c.strokeStyle = t.edge; c.stroke();
-  c.beginPath(); c.arc(kx - 0.9, ky - 1.0, 1.0, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,0.45)'; c.fill();
-  if (showArrow) drawRodArrow(c, e, len);
-}
-
-// Gummy Pop's needle: a peppermint stick with a red candy knob and a rounded tip.
-function drawCandyStick(c, e, len) {
   const ux = (e.tx - e.bx) / len, uy = (e.ty - e.by) / len, nx = -uy, ny = ux, w = ROD_W / 2;
   c.save();
   c.beginPath();
@@ -1785,59 +1672,117 @@ function drawCandyStick(c, e, len) {
   c.lineWidth = 0.35; c.strokeStyle = '#9E1B27'; c.stroke();
   c.beginPath(); c.arc(kx - 0.8, ky - 0.9, 0.85, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,0.7)'; c.fill();
   c.restore();
+  if (showArrow) drawRodArrow(c, e, len);
 }
 
 function drawRodArrow(c, e, len) {
   const ux = (e.tx - e.bx) / len, uy = (e.ty - e.by) / len, nx = -uy, ny = ux;
-  {
-    const ax = e.tx + ux * 3.2, ay = e.ty + uy * 3.2;
-    c.beginPath();
-    c.moveTo(ax - ux * 1.6 + nx * 1.7, ay - uy * 1.6 + ny * 1.7); c.lineTo(ax, ay); c.lineTo(ax - ux * 1.6 - nx * 1.7, ay - uy * 1.6 - ny * 1.7);
-    c.lineWidth = 0.7; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(110,75,45,0.75)'; c.stroke();
-  }
+  const ax = e.tx + ux * 3.2, ay = e.ty + uy * 3.2;
+  c.beginPath();
+  c.moveTo(ax - ux * 1.6 + nx * 1.7, ay - uy * 1.6 + ny * 1.7); c.lineTo(ax, ay); c.lineTo(ax - ux * 1.6 - nx * 1.7, ay - uy * 1.6 - ny * 1.7);
+  c.lineWidth = 0.7; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(110,75,45,0.75)'; c.stroke();
 }
 
-const BRASS = { edge: '#8C6B26', body: '#C9A24A', light: '#F2DD9A' };
-const ICE = { edge: '#4F86A3', body: '#A9D1E4', light: '#F2FAFF' };
+const GOLD = { edge: '#8C6B26', body: '#C9A24A' };
 
-function circleHits(x1, y1, r1, x2, y2, r2) {
-  const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy);
-  if (d < 1e-6 || d > r1 + r2 || d < Math.abs(r1 - r2)) return null;
-  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
-  const mx = x1 + dx * a / d, my = y1 + dy * a / d;
-  return [{ x: mx + -dy * h / d, y: my + dx * h / d }, { x: mx - -dy * h / d, y: my - dx * h / d }];
+/* --------------------------------------------------------------------------
+   Licorice bow: how two rings are tied together. A red licorice lace is lashed
+   twice over each rim where the rims come close, and the ends meet in a small
+   bow at the link point, halfway between the rims. It lies on top of both rims,
+   so it reads as the rings being tied, not pierced. Frost links use the same
+   lace, iced over.
+   -------------------------------------------------------------------------- */
+const LICORICE = { body: '#D0213A', edge: '#7A0F22', glint: 'rgba(255,255,255,0.75)', shadow: 'rgba(110,10,40,0.25)' };
+const ICE = { body: '#A9D1E4', edge: '#4F86A3', glint: 'rgba(255,255,255,0.9)', shadow: 'rgba(40,90,120,0.22)' };
+const LACE_W = 1.05;          // lace thickness
+const LASH_SPREAD = 1.25;     // the lashings cross the rim this far either side of the link line
+
+// Stroke one stretch of lace: a soft shadow, the dark edge, the glossy body, then a thin
+// glint nudged toward the top-left light. pathFn builds the path.
+function strokeLace(c, pathFn, tone, withShadow) {
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  if (withShadow) {
+    c.save(); c.translate(0.3, 0.6);
+    pathFn(); c.lineWidth = LACE_W + 0.8; c.strokeStyle = tone.shadow; c.stroke();
+    c.restore();
+  }
+  pathFn(); c.lineWidth = LACE_W + 0.45; c.strokeStyle = tone.edge; c.stroke();
+  pathFn(); c.lineWidth = LACE_W; c.strokeStyle = tone.body; c.stroke();
+  c.save(); c.translate(-LACE_W * 0.16, -LACE_W * 0.2);
+  pathFn(); c.lineWidth = LACE_W * 0.24; c.strokeStyle = tone.glint; c.stroke();
+  c.restore();
 }
 
-function hoopRadiusFor(l) { return hoopRadius(Rules.rimGap(l.a, l.b)); }
+function drawLicoriceBow(c, l, popT) {
+  const tone = l.t === 'frost' ? ICE : LICORICE;
+  const kx = l.x, ky = l.y;
+  // u runs along the line between the two rings, pointing down the screen so the bow's
+  // loops sit up and its tails hang down whichever way round the link was made; n runs
+  // across the gap
+  let axis = Math.atan2(l.b.y - l.a.y, l.b.x - l.a.x);
+  if (Math.sin(axis) < -1e-6 || (Math.abs(Math.sin(axis)) <= 1e-6 && Math.cos(axis) < 0)) axis += Math.PI;
+  const ux = Math.cos(axis), uy = Math.sin(axis), nx = -uy, ny = ux;
+  const dir = (along, across) => ({ x: ux * along + nx * across, y: uy * along + ny * across });
 
-function drawHoopRing(c, x, y, R, tone, cracked) {
-  c.lineCap = 'round';
-  c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2); c.lineWidth = HOOP_TUBE + 0.55; c.strokeStyle = tone.edge; c.stroke();
-  c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2); c.lineWidth = HOOP_TUBE; c.strokeStyle = tone.body; c.stroke();
-  c.beginPath(); c.arc(x, y, R - HOOP_TUBE * 0.18, deg2rad(195), deg2rad(300)); c.lineWidth = 0.6; c.strokeStyle = tone.light; c.stroke();
-  c.beginPath(); c.arc(x, y, R + HOOP_TUBE * 0.2, deg2rad(20), deg2rad(80)); c.lineWidth = 0.4; c.strokeStyle = 'rgba(255,255,255,0.35)'; c.stroke();
-  if (cracked) {
-    c.beginPath();
-    c.moveTo(x + R * 0.55, y - R * 0.95); c.lineTo(x + R * 0.8, y - R * 0.6); c.lineTo(x + R * 0.68, y - R * 0.45);
-    c.lineWidth = 0.45; c.strokeStyle = tone.edge; c.stroke();
+  c.save();
+  if (popT) {
+    // slipping off: the bow lifts away from the rims, grows and twists as it fades
+    c.translate(kx, ky - popT * 3); c.rotate(popT * 0.6); c.scale(1 + popT * 0.6, 1 + popT * 0.6); c.translate(-kx, -ky);
   }
-}
 
-// A brass hoop threaded through both rims: over A's rim on one side, under B's on the other.
-function drawHoopLink(c, l, popT) {
-  const R = hoopRadiusFor(l) * (1 + (popT || 0) * 0.6);
-  const tone = l.t === 'frost' ? ICE : theme.hoop;
-  drawHoopRing(c, l.x, l.y, R, tone, l.t === 'frost' && l.hp < 2);
-  if (popT) return;
-  const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y;
-  for (const [ring, sign] of [[l.a, 1], [l.b, -1]]) {
-    const hits = circleHits(ring.x, ring.y, ring.r, l.x, l.y, R);
-    if (!hits) continue;
-    const pick = hits.find(h => Math.sign(dx * (h.y - l.y) - dy * (h.x - l.x)) === sign) || hits[0];
-    const ang = Rules.angleTo(ring.x, ring.y, pick.x, pick.y);
-    const half = ((HOOP_TUBE / 2 + 1.1) / ring.r) * 180 / Math.PI;
-    drawRingCrossing(c, ring, ang, half);
+  // Lashings: the lace leaves the knot, crosses over the top of the rim and tucks under
+  // it on the inside. Two passes per ring cross in an X, like a criss-cross binding.
+  const half = RING_W / 2, lashes = [];
+  for (const ring of [l.a, l.b]) {
+    const toKnot = Math.atan2(ky - ring.y, kx - ring.x);
+    const rimPoint = (s, rr) => {
+      const a = toKnot + s / Math.max(ring.r, 1);
+      return { x: ring.x + Math.cos(a) * rr, y: ring.y + Math.sin(a) * rr };
+    };
+    for (const s of [-LASH_SPREAD, LASH_SPREAD]) {
+      const out = rimPoint(s, ring.r + half + 0.15), tuck = rimPoint(-s, ring.r - half - 0.1);
+      // bow the strand a little away from the link line so the pair reads as a loop
+      const mx = (kx + out.x) / 2, my = (ky + out.y) / 2, side = Math.sign((mx - kx) * nx + (my - ky) * ny) || 1;
+      lashes.push({ out, tuck, ctrl: { x: mx + nx * side * 0.35, y: my + ny * side * 0.35 } });
+    }
   }
+  for (const w of lashes) {
+    strokeLace(c, () => {
+      c.beginPath(); c.moveTo(kx, ky); c.quadraticCurveTo(w.ctrl.x, w.ctrl.y, w.out.x, w.out.y); c.lineTo(w.tuck.x, w.tuck.y);
+    }, tone, true);
+    // where it dives under the rim
+    c.beginPath(); c.arc(w.tuck.x, w.tuck.y, LACE_W * 0.42, 0, Math.PI * 2);
+    c.fillStyle = tone.edge; c.globalAlpha *= 0.7; c.fill(); c.globalAlpha /= 0.7;
+  }
+
+  // The bow: two short tails, two loops out across the gap, and the knot on top.
+  for (const side of [-1, 1]) {
+    const end = dir(1.3, side * 2.9), bend = dir(0.9, side * 1.1);
+    strokeLace(c, () => {
+      c.beginPath(); c.moveTo(kx, ky);
+      c.quadraticCurveTo(kx + bend.x, ky + bend.y, kx + end.x, ky + end.y);
+    }, tone, true);
+    // the cut end of the tail
+    c.beginPath(); c.arc(kx + end.x, ky + end.y, LACE_W * 0.3, 0, Math.PI * 2); c.fillStyle = tone.edge; c.fill();
+  }
+  for (const side of [-1, 1]) {
+    const tip = dir(-0.85, side * 2.6), wide = dir(1.05, 0);
+    strokeLace(c, () => {
+      c.beginPath(); c.moveTo(kx, ky);
+      c.bezierCurveTo(kx + tip.x - wide.x, ky + tip.y - wide.y, kx + tip.x + wide.x, ky + tip.y + wide.y, kx, ky);
+    }, tone, true);
+  }
+  c.beginPath(); c.ellipse(kx, ky, 0.95, 0.8, axis + Math.PI / 2, 0, Math.PI * 2);
+  c.fillStyle = tone.body; c.fill(); c.lineWidth = 0.4; c.strokeStyle = tone.edge; c.stroke();
+  c.beginPath(); c.arc(kx - 0.3, ky - 0.3, 0.26, 0, Math.PI * 2); c.fillStyle = tone.glint; c.fill();
+
+  // frost that has taken one gap pass shows a crack across the knot
+  if (l.t === 'frost' && l.hp < 2) {
+    const p0 = dir(-0.9, -1.2), p1 = dir(0.1, -0.2), p2 = dir(-0.3, 0.4), p3 = dir(0.8, 1.3);
+    c.beginPath(); c.moveTo(kx + p0.x, ky + p0.y); c.lineTo(kx + p1.x, ky + p1.y); c.lineTo(kx + p2.x, ky + p2.y); c.lineTo(kx + p3.x, ky + p3.y);
+    c.lineWidth = 0.35; c.strokeStyle = '#2F5F7A'; c.stroke();
+  }
+  c.restore();
 }
 
 function drawCog(c, x, y, R) {
@@ -1859,7 +1804,7 @@ function drawPadlock(c, x, y, s, open) {
   c.lineWidth = s * 0.16; c.strokeStyle = '#6E5420'; c.lineCap = 'round';
   c.beginPath(); c.arc(0, -s * 0.15 - (open ? s * 0.25 : 0), s * 0.32, Math.PI, 0); c.stroke();
   c.beginPath(); c.roundRect ? c.roundRect(-s * 0.48, -s * 0.15, s * 0.96, s * 0.72, s * 0.12) : c.rect(-s * 0.48, -s * 0.15, s * 0.96, s * 0.72);
-  c.fillStyle = BRASS.body; c.fill(); c.lineWidth = s * 0.08; c.strokeStyle = BRASS.edge; c.stroke();
+  c.fillStyle = GOLD.body; c.fill(); c.lineWidth = s * 0.08; c.strokeStyle = GOLD.edge; c.stroke();
   c.beginPath(); c.arc(0, s * 0.14, s * 0.1, 0, Math.PI * 2); c.fillStyle = '#5B4416'; c.fill();
   c.restore();
 }
@@ -1872,23 +1817,7 @@ function drawFlake(c, x, y, s) {
   c.stroke(); c.restore();
 }
 
-function drawGem(c, x, y, s) {
-  c.save(); c.translate(x, y); c.scale(s, s);
-  const outline = [[-0.62, -0.55], [0.62, -0.55], [1, -0.12], [0, 0.92], [-1, -0.12]];
-  c.beginPath(); outline.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.closePath();
-  c.fillStyle = '#C84B5F'; c.fill();
-  c.beginPath(); c.moveTo(-1, -0.12); c.lineTo(0, 0.92); c.lineTo(-0.42, -0.12); c.closePath(); c.fillStyle = '#9C3446'; c.fill();
-  c.beginPath(); c.moveTo(-0.62, -0.55); c.lineTo(-0.3, -0.55); c.lineTo(-0.42, -0.12); c.lineTo(-1, -0.12); c.closePath(); c.fillStyle = '#E58A98'; c.fill();
-  c.beginPath(); c.moveTo(0.3, -0.55); c.lineTo(0.62, -0.55); c.lineTo(1, -0.12); c.lineTo(0.42, -0.12); c.closePath(); c.fillStyle = '#D9677A'; c.fill();
-  c.lineWidth = 0.07; c.strokeStyle = '#6B2230'; c.lineJoin = 'round';
-  c.beginPath(); outline.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.closePath(); c.stroke();
-  c.beginPath(); c.moveTo(-1, -0.12); c.lineTo(1, -0.12); c.moveTo(-0.3, -0.55); c.lineTo(-0.42, -0.12); c.lineTo(0, 0.92); c.lineTo(0.42, -0.12); c.lineTo(0.3, -0.55);
-  c.lineWidth = 0.05; c.strokeStyle = 'rgba(107,34,48,0.7)'; c.stroke();
-  c.beginPath(); c.moveTo(-0.15, -0.45); c.lineTo(0.12, -0.45); c.lineTo(-0.02, -0.22); c.closePath(); c.fillStyle = 'rgba(255,255,255,0.8)'; c.fill();
-  c.restore();
-}
-
-// Gummy Pop's collectible: a little strawberry gummy bear.
+// The collectible ("gem" in level JSON): a little strawberry gummy bear.
 function drawGummyBear(c, x, y, s) {
   c.save();
   c.fillStyle = '#FF4F6D'; c.strokeStyle = '#B8223F'; c.lineWidth = s * 0.06;
@@ -1916,15 +1845,15 @@ function drawKey(c, x, y, s) {
     c.moveTo(s * 0.52, 0); c.lineTo(s * 0.52, s * 0.24);
     c.stroke();
   };
-  stroke(s * 0.3, BRASS.edge);
-  stroke(s * 0.2, BRASS.body);
+  stroke(s * 0.3, GOLD.edge);
+  stroke(s * 0.2, GOLD.body);
   c.restore();
 }
 
 function drawItem(c, p) {
   if (!p.item) return;
   const s = clamp(p.r * 0.42, 2.6, 6);
-  if (p.item === 'gem') (gummy() ? drawGummyBear : drawGem)(c, p.x, p.y, s);
+  if (p.item === 'gem') drawGummyBear(c, p.x, p.y, s);
   else if (p.item === 'key') drawKey(c, p.x, p.y, s * 1.1);
 }
 
@@ -1967,7 +1896,7 @@ function drawScene(c, scene, opts = {}) {
   rings.forEach(p => withPiece(c, p, () => drawRingShadow(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawRing(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawItem(c, p)));
-  if (gummy()) rings.forEach(p => withPiece(c, p, () => drawFace(c, p)));
+  rings.forEach(p => withPiece(c, p, () => drawFace(c, p)));
 
   const ringLinks = scene.links.filter(l => isRing(l.a) && isRing(l.b));
   const rodLinks = scene.links.filter(l => !isRing(l.a) || !isRing(l.b));
@@ -1976,7 +1905,7 @@ function drawScene(c, scene, opts = {}) {
     if (l.t === 'gear') {
       const gap = Math.max(0, Rules.rimGap(l.a, l.b));
       drawCog(c, l.x, l.y, clamp(gap / 2 + 1.4, 2.6, 5) * (1 + l.pop * 0.5));
-    } else drawHoopLink(c, l, l.pop);
+    } else drawLicoriceBow(c, l, l.pop);
     c.restore();
   }
 
@@ -2010,7 +1939,7 @@ function render() {
   const c = ctx, lv = cur();
   c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   c.clearRect(0, 0, view.w, view.h);
-  c.fillStyle = theme.page; c.fillRect(0, 0, view.w, view.h);
+  c.fillStyle = PAGE_BG; c.fillRect(0, 0, view.w, view.h);
   if (!lv) return;
 
   const boardT = () => c.setTransform(view.dpr * view.scale, 0, 0, view.dpr * view.scale, view.dpr * view.ox, view.dpr * view.oy);
@@ -3370,21 +3299,21 @@ function moveLevel(dir) {
 const PALETTE = [
   { group: 'Pieces', items: [
     { key: 'loop', name: 'Loop', icon: 'loop', kbd: 'L', place: 'loop', desc: "Closed ring. Can't turn; freed when all its hoops are gone.",
-      tip: 'A closed ring. It never turns by itself: it waits until every hoop on it has been slipped off by an arc, or the needle through it is pulled. Good for anchors and the gem holder.' },
+      tip: 'A closed ring. It never turns by itself: it waits until every hoop on it has been slipped off by an arc, or the candy stick through it is pulled. Good for anchors and the gem holder.' },
     { key: 'arc', name: 'Arc', icon: 'arc', kbd: 'A', place: 'arc', desc: 'Ring with a gap. Drag to spin; the gap slips hoops off.',
-      tip: 'A ring with a 70° gap. The player drags it round in 45° steps; when the gap arrives over a hoop, that hoop slips off. Gaps must sit on 45° directions. A needle through it pins it.' },
-    { key: 'rod', name: 'Needle', icon: 'needle', kbd: 'N', place: 'rod', desc: 'Straight rod. Tap to slide out; pins every ring it threads.',
-      tip: 'A knitting needle. Tap to slide it out along its arrow, but only if nothing it isn’t threaded through is in the way. Every ring it threads is pinned until it leaves.' },
+      tip: 'A ring with a 70° gap. The player drags it round in 45° steps; when the gap arrives over a hoop, that hoop slips off. Gaps must sit on 45° directions. A candy stick through it pins it.' },
+    { key: 'rod', name: 'Needle', icon: 'needle', kbd: 'N', place: 'rod', desc: 'Candy stick. Tap to slide out; pins every ring it threads.',
+      tip: 'A straight candy stick. Tap to slide it out along its arrow, but only if nothing it isn’t threaded through is in the way. Every ring it threads is pinned until it leaves.' },
   ] },
   { group: 'Links', items: [
-    { key: 'hoop', name: 'Hoop', icon: 'hoop', kbd: 'K', link: 'hoop', desc: 'Brass hoop joining two rings, or a needle threading a ring.',
-      tip: 'Click two pieces. Between two rings it is a little brass hoop through both rims (keep rims 5–12 apart, ideally 8). Between a needle and a ring it means the needle threads the ring.' },
+    { key: 'hoop', name: 'Hoop', icon: 'hoop', kbd: 'K', link: 'hoop', desc: 'Licorice bow tying two rings, or a candy stick threading a ring.',
+      tip: 'Click two pieces. Between two rings it is a red licorice bow tied round both rims (keep rims 5–12 apart, ideally 8); a gap arriving over it slips it off. Between a candy stick and a ring it means the stick threads the ring.' },
     { key: 'gear', name: 'Gear', icon: 'gear', link: 'gear', advanced: true, desc: 'Two arcs turn together, opposite ways.',
       tip: 'Turning one arc turns the other the opposite way. If anything in the gear train is pinned, none of it can turn.' },
     { key: 'frost', name: 'Frost', icon: 'frost', link: 'frost', advanced: true, desc: 'Icy hoop: a gap has to pass over it twice.',
       tip: 'Like a hoop, but the first gap pass only cracks it. The gap has to leave and come back.' },
     { key: 'lock', name: 'Padlock', icon: 'lock', link: 'lock', advanced: true, desc: 'Ignores gaps until the key ring flies off.',
-      tip: 'Gaps do nothing to it while locked. A padlocked needle can’t slide. Everything unlocks when a ring carrying the Key flies off.' },
+      tip: 'Gaps do nothing to it while locked. A padlocked candy stick can’t slide. Everything unlocks when a ring carrying the Key flies off.' },
   ] },
   { group: 'Items', items: [
     { key: 'gem', name: 'Gem', icon: 'gem', item: 'gem', desc: 'Collectible inside a ring. A reward, no rules.',
@@ -3512,8 +3441,8 @@ function segmented(options, get, set, small) {
 }
 
 function swatches(get, set) {
-  return el('div', { class: 'swatches' }, YARN_KEYS.map(k =>
-    el('button', { class: 'swatch' + (get() === k ? ' on' : ''), style: `background:${theme.palette[k]}`, title: k, onclick: () => { set(k); changed({ structure: true }); } })));
+  return el('div', { class: 'swatches' }, COLOR_KEYS.map(k =>
+    el('button', { class: 'swatch' + (get() === k ? ' on' : ''), style: `background:${CANDY[k]}`, title: k, onclick: () => { set(k); changed({ structure: true }); } })));
 }
 
 const DIR_NAMES = { 0: 'right', 45: 'down-right', 90: 'down', 135: 'down-left', 180: 'left', 225: 'up-left', 270: 'up', 315: 'up-right' };
@@ -3585,7 +3514,7 @@ function levelPanel(lv) {
 
 function defaultTutorialLine(lv, m) {
   const p = pieceById(lv, m.piece);
-  if (m.slide) return 'Tap the needle to pull it out!';
+  if (m.slide) return 'Tap the candy stick to pull it out!';
   if (p && p.k === 'arc') return `Spin the ring ${m.dir > 0 ? 'clockwise' : 'anticlockwise'}. Bring its gap to the hoop!`;
   return Rules.describeMove(m);
 }
@@ -3594,10 +3523,10 @@ function rulesList() {
   return el('ul', { class: 'rules-list' },
     el('li', { html: '<b>Arcs</b> turn in 45° steps. When an arc’s gap <i>arrives</i> over a hoop, the hoop slips off.' }),
     el('li', { html: 'A ring with <b>no hoops left flies off</b>. Clear every piece to win.' }),
-    el('li', { html: '<b>Needles</b> slide out along their arrow when tapped, only if nothing they don’t thread is in the way.' }),
-    el('li', { html: 'A needle through a ring <b>pins</b> it: a pinned arc can’t turn, nor anything geared to it.' }),
-    el('li', { html: '<b>Advanced:</b> gears turn two arcs opposite ways; frost needs two gap passes; padlocks ignore gaps and hold needles until the key ring flies off.' }),
-    el('li', { html: 'One gesture is one drag (1–7 steps) or one needle pull. <b>Par</b> is the fewest gestures, found by the solver.' }));
+    el('li', { html: '<b>Candy sticks</b> (needles) slide out along their arrow when tapped, only if nothing they don’t thread is in the way.' }),
+    el('li', { html: 'A candy stick through a ring <b>pins</b> it: a pinned arc can’t turn, nor anything geared to it.' }),
+    el('li', { html: '<b>Advanced:</b> gears turn two arcs opposite ways; frost needs two gap passes; padlocks ignore gaps and hold candy sticks until the key ring flies off.' }),
+    el('li', { html: 'One gesture is one drag (1–7 steps) or one candy stick pull. <b>Par</b> is the fewest gestures, found by the solver.' }));
 }
 
 // ---------- piece panel ----------
@@ -3645,7 +3574,7 @@ function piecePanel(lv, p) {
     el('div', { class: 'grid2' },
       el('div', null, rowLabel('ID'), textField(() => p.id, v => renameId(lv, p, v.trim()), { mono: true, validate: idCheck, focusKey: 'id' })),
       el('div', null, rowLabel('Kind'), segmented([['loop', 'Loop'], ['arc', 'Arc'], ['rod', 'Needle']], () => p.k, k => convertKind(lv, p, k), true))),
-    rowLabel('Yarn', p.c), swatches(() => p.c, c => { p.c = c; }),
+    rowLabel('Colour', p.c), swatches(() => p.c, c => { p.c = c; }),
     isRing(p) ? rowLabel('Item') : null,
     isRing(p) ? segmented([['', 'None'], ['gem', 'Gem', 'gem'], ['key', 'Key', 'key']], () => p.item || '', v => { if (v) p.item = v; else delete p.item; }, true) : null));
 
@@ -3717,7 +3646,7 @@ function multiPanel(lv) {
   return [
     el('div', { class: 'insp-title' }, el('div', { class: 'glyph' }, icon('cursor')),
       el('div', null, el('h3', null, `${sel.length} pieces`), el('p', { class: 'mono' }, sel.map(p => p.id).join(', ')))),
-    sec('Yarn', common || 'mixed', swatches(() => common, c => sel.forEach(p => { p.c = c; }))),
+    sec('Colour', common || 'mixed', swatches(() => common, c => sel.forEach(p => { p.c = c; }))),
     sec('Arrange', null,
       el('div', { class: 'empty-note' }, 'Drag to move together. Arrow keys nudge 1 u (Shift: 5 u). ', el('kbd', null, 'R'), ' turns arc gaps 45° and flips needles.'),
       el('div', { class: 'btn-row' },
@@ -3732,7 +3661,7 @@ function playPanel(lv) {
   const tut = lv.tutorial.filter(s => s.trim());
   return [
     el('div', { class: 'insp-title' }, el('div', { class: 'glyph' }, icon('play')),
-      el('div', null, el('h3', null, `Playtest · ${lv.name}`), el('p', null, 'Real rules. Drag arcs, tap needles.'))),
+      el('div', null, el('h3', null, `Playtest · ${lv.name}`), el('p', null, 'Real rules. Drag arcs, tap candy sticks.'))),
     sec('Level', lv.idea || null,
       lv.teach ? el('div', { class: 'empty-note', style: 'color:var(--text)' }, lv.teach) : el('div', { class: 'empty-note' }, 'No teach line.'),
       lv.aha ? el('div', { class: 'empty-note', style: 'margin-top:6px' }, 'Aha: ' + lv.aha) : null),
@@ -3796,17 +3725,6 @@ const compact = n => (n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k'
 /* ==========================================================================
    MODE
    ========================================================================== */
-function setTheme(name) {
-  if (!THEMES[name]) return;
-  themeName = name; theme = THEMES[name];
-  try { localStorage.setItem(THEME_KEY, name); } catch { /* private mode: just don't remember */ }
-  colorCache.clear();
-  document.querySelectorAll('#themeToggle button').forEach(b => b.classList.toggle('on', b.dataset.theme === name));
-  renderPalette();
-  renderInspector(true);
-  requestRender();
-}
-
 function setMode(mode) {
   if (mode === ui.mode) return;
   if (mode === 'play') { commit(); setTool('select'); }
@@ -4297,7 +4215,6 @@ window.addEventListener('blur', () => { pointer.space = false; });
 function wireChrome() {
   hydrateIcons(document);
   document.querySelectorAll('#modeToggle button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
-  document.querySelectorAll('#themeToggle button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)));
   document.querySelectorAll('#canvasTools [data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool, b.dataset.tool === 'link' ? 'hoop' : undefined)));
   $('undoBtn').onclick = undo;
   $('redoBtn').onclick = redo;
@@ -4335,7 +4252,7 @@ function boot() {
     project.name = 'Chapter 1';
     markAllClean();
   }
-  setTheme(themeName);
+  renderPalette();
   resetHistory();
   document.querySelectorAll('#modeToggle button').forEach(b => b.classList.toggle('on', b.dataset.mode === ui.mode));
   setTool('select');
