@@ -470,7 +470,8 @@ select.sel:focus { border-color: var(--accent); }
 <input type="file" id="fileInput" accept=".json,application/json" multiple hidden>
 <script id="rules-src">
 /* ==========================================================================
-   RULES — a straight port of RingPuzzle.Core (Board.cs, Geometry.cs, Solver.cs).
+   RULES — a straight port of RingPuzzle.Core (Board.cs, Geometry.cs, Solver.cs),
+   twin bows, caramel, peppermint, wafers, fizz, Pip's Hop and the padlock wall included.
    Pure logic, no DOM. The same source runs on the page, inside the solver
    worker and under node for tests, so keep it self-contained.
    Board units: x right, y down, angles in degrees clockwise from +x.
@@ -481,14 +482,21 @@ var Rules = (function () {
   var STEP = 45;          // one twist
   var GAP = 70;           // angular size of an arc's opening
   var TUBE = 3.8;         // collision thickness of a ring or rod
-  var LINK_KINDS = ['hoop', 'gear', 'frost', 'lock'];
+  var FIZZ_RADIUS = 24;   // Geometry.FizzRadius: how far a fizz burst reaches
+  var LINK_KINDS = ['hoop', 'gear', 'frost', 'lock', 'twin'];
 
   // ---------- geometry ----------
 
   function wrap360(a) { return ((a % 360) + 360) % 360; }
   function angleDiff(a, b) { return Math.abs((((a - b) % 360) + 540) % 360 - 180); }
   function angleTo(fx, fy, tx, ty) { return Math.atan2(ty - fy, tx - fx) * 180 / Math.PI; }
-  function isRing(p) { return p.k !== 'rod'; }
+  function isRing(p) { return p.k === 'loop' || p.k === 'arc'; }
+  function isWafer(p) { return p.k === 'wafer'; }
+  // A wafer's bar: from its pivot, len long, at angle a0 (side 0) or a1 (side 1).
+  function waferBar(p, side) {
+    var a = (side ? p.a1 : p.a0) * Math.PI / 180;
+    return { x1: p.x, y1: p.y, x2: p.x + Math.cos(a) * p.len, y2: p.y + Math.sin(a) * p.len };
+  }
   function linkKind(t) { return (!t || t === 'clip') ? 'hoop' : t; }
 
   function closestOnSegment(rod, x, y) {
@@ -530,20 +538,28 @@ var Rules = (function () {
     var seen = {}, pieces = [], links = [], pairs = {};
     (def.pieces || []).forEach(function (d) {
       if (!d || !d.id || seen[d.id]) return;
-      if (d.k !== 'loop' && d.k !== 'arc' && d.k !== 'rod') return;
+      if (d.k !== 'loop' && d.k !== 'arc' && d.k !== 'rod' && d.k !== 'wafer') return;
       seen[d.id] = true;
       var p = { id: String(d.id), k: d.k, c: d.c || '', item: d.item || '' };
       if (d.k === 'rod') { p.x1 = num(d.x1); p.y1 = num(d.y1); p.x2 = num(d.x2); p.y2 = num(d.y2); p.ex = num(d.ex); p.ey = num(d.ey); }
-      else { p.x = num(d.x); p.y = num(d.y); p.r = Math.max(0.5, num(d.r)); p.g = d.k === 'arc' ? num(d.g) : 0; }
+      else if (d.k === 'wafer') { p.x = num(d.x); p.y = num(d.y); p.len = Math.max(1, num(d.len)); p.a0 = num(d.a0); p.a1 = num(d.a1); p.s = d.s ? 1 : 0; p.item = ''; }
+      else {
+        p.x = num(d.x); p.y = num(d.y); p.r = Math.max(0.5, num(d.r)); p.g = d.k === 'arc' ? num(d.g) : 0;
+        p.cb = d.k === 'arc' && num(d.cb) > 0 ? Math.round(num(d.cb)) : -1;     // caramel clicks, -1 = none
+        p.ow = d.k === 'arc' ? Math.sign(num(d.ow)) : 0;                         // peppermint: +1 cw only, -1 ccw only
+        p.fizz = !!d.fizz; p.fr = num(d.fr) > 0 ? num(d.fr) : FIZZ_RADIUS;
+        p.nudge = d.nudge ? String(d.nudge) : ''; p.nd = num(d.nd) < 0 ? -1 : 1;
+      }
       pieces.push(p);
     });
+    var wafer = {}; pieces.forEach(function (p) { if (p.k === 'wafer') wafer[p.id] = true; });
     (def.links || []).forEach(function (l) {
       if (Array.isArray(l)) l = { a: l[0], b: l[1], t: l[2] };
-      if (!l || !seen[l.a] || !seen[l.b] || l.a === l.b) return;
+      if (!l || !seen[l.a] || !seen[l.b] || l.a === l.b || wafer[l.a] || wafer[l.b]) return;
       var key = l.a < l.b ? l.a + '\u0001' + l.b : l.b + '\u0001' + l.a;
       if (pairs[key]) return;
       pairs[key] = true;
-      links.push({ a: String(l.a), b: String(l.b), t: linkKind(l.t) });
+      links.push({ a: String(l.a), b: String(l.b), t: linkKind(l.t), p: l.p ? String(l.p) : '' });
     });
     return { pieces: pieces, links: links };
   }
@@ -564,7 +580,7 @@ var Rules = (function () {
     this.links = clean.links.map(function (d, i) {
       var a = self.byId[d.a], b = self.byId[d.b], pt = linkPoint(a, b);
       return {
-        index: i, a: a.index, b: b.index, t: d.t, x: pt.x, y: pt.y,
+        index: i, a: a.index, b: b.index, t: d.t, pair: d.t === 'twin' ? d.p : '', x: pt.x, y: pt.y,
         // angle from each side's centre to the link point (rings only)
         angA: isRing(a) ? angleTo(a.x, a.y, pt.x, pt.y) : 0,
         angB: isRing(b) ? angleTo(b.x, b.y, pt.x, pt.y) : 0,
@@ -581,14 +597,30 @@ var Rules = (function () {
     this.hp = new Uint8Array(nl);
     this.openA = new Uint8Array(nl);
     this.openB = new Uint8Array(nl);
+    this.pending = new Uint8Array(nl);      // twin bows opened during the spin under way
+    this.budget = new Int16Array(np);       // caramel clicks left (-1 = no caramel)
+    this.side = new Uint8Array(np);         // which side each wafer rests on
     this.keyOut = false;
     this.moves = 0;
     this.gap0 = new Float64Array(np);
-    for (var i = 0; i < np; i++) { this.alive[i] = 1; this.gap[i] = this.gap0[i] = wrap360(this.pieces[i].g || 0); }
+    for (var i = 0; i < np; i++) {
+      var pc = this.pieces[i];
+      this.alive[i] = 1; this.gap[i] = this.gap0[i] = wrap360(pc.g || 0);
+      this.budget[i] = pc.k === 'arc' ? pc.cb : -1;
+      this.side[i] = pc.s ? 1 : 0;
+    }
+    // the twin each twin bow waits for (same pair key), or -1
+    this.partner = this.links.map(function (l) {
+      if (l.t !== 'twin') return -1;
+      for (var k = 0; k < self.links.length; k++) if (k !== l.index && self.links[k].t === 'twin' && self.links[k].pair === l.pair) return k;
+      return -1;
+    });
+    this.nudgeTarget = this.pieces.map(function (pc) { var t = pc.nudge && self.byId[pc.nudge]; return t ? t.index : -1; });
     for (var j = 0; j < nl; j++) { this.linkAlive[j] = 1; this.hp[j] = this.links[j].t === 'frost' ? 2 : 1; }
     for (j = 0; j < nl; j++) { this.openA[j] = this.gapOver(this.links[j].a, j) ? 1 : 0; this.openB[j] = this.gapOver(this.links[j].b, j) ? 1 : 0; }
 
-    this._sweep = this.pieces.map(function (p) { return p.k === 'rod' ? self._buildSweep(p) : null; });
+    this._sweep = this.pieces.map(function (p) { return p.k === 'rod' ? self._buildSweep(p, 0) : null; });
+    this._sweep1 = this.pieces.map(function (p) { return p.k === 'rod' ? self._buildSweep(p, 1) : null; });
   }
 
   var B = Board.prototype;
@@ -645,13 +677,50 @@ var Rules = (function () {
     return found;
   };
 
-  B.canTwist = function (pi) { return !!this.alive[pi] && this.pieces[pi].k === 'arc' && this.pinnedBy(pi) < 0; };
+  // A shut padlock is a wall: while the key is in, no opening may move onto a lock (Board.LockIn).
+  B.lockIn = function (pi, dir) {
+    if (this.keyOut || this.pieces[pi].k !== 'arc') return -1;
+    var self = this, found = -1;
+    this.gearTrain(pi, dir).forEach(function (d, member) {
+      if (found >= 0) return;
+      var list = self.liveLinksOf(member);
+      for (var i = 0; i < list.length; i++) {
+        if (self.links[list[i]].t !== 'lock') continue;
+        var was = self.gapOver(member, list[i]), g = self.gap[member];
+        self.gap[member] = wrap360(g + d * STEP);
+        var now = self.gapOver(member, list[i]);
+        self.gap[member] = g;
+        if (now && !was) { found = list[i]; return; }
+      }
+    });
+    return found;
+  };
+
+  // Why this arc can't turn one click this way: '' if it can (Board.WhyNot).
+  B.whyNot = function (pi, dir) {
+    if (!this.alive[pi] || this.pieces[pi].k !== 'arc') return 'ring';
+    if (this.pinnedBy(pi) >= 0) return 'pinned';
+    var self = this, why = '';
+    this.gearTrain(pi, dir).forEach(function (d, member) {
+      if (why) return;
+      if (self.budget[member] === 0) why = 'caramel';
+      else if (self.pieces[member].ow && self.pieces[member].ow !== d) why = 'oneway';
+    });
+    if (why) return why;
+    return this.lockIn(pi, dir) >= 0 ? 'locked' : '';
+  };
+
+  B.canTurn = function (pi, dir) { return this.whyNot(pi, dir) === ''; };
+  B.canTwist = function (pi) { return this.canTurn(pi, 1) || this.canTurn(pi, -1); };
 
   // Turn an arc one step. Returns false, changing nothing, if it can't turn.
   B.twistStep = function (pi, dir, fx) {
-    if (!this.canTwist(pi)) return false;
+    if (!this.canTurn(pi, dir)) return false;
     var self = this, train = this.gearTrain(pi, dir);
-    train.forEach(function (d, member) { self.gap[member] = wrap360(self.gap[member] + d * STEP); });
+    train.forEach(function (d, member) {
+      self.gap[member] = wrap360(self.gap[member] + d * STEP);
+      if (self.budget[member] > 0) self.budget[member]--;
+    });
     train.forEach(function (_, member) {
       var list = self.liveLinksOf(member);
       for (var i = 0; i < list.length; i++) {
@@ -660,9 +729,15 @@ var Rules = (function () {
         var was = l.a === member ? self.openA[li] : self.openB[li];
         var locked = l.t === 'lock' && !self.keyOut;
         if (now && !was && !locked) {
-          self.hp[li]--;
-          if (fx && fx.hit) fx.hit(li);
-          if (self.hp[li] <= 0) { self.linkAlive[li] = 0; if (fx && fx.cut) fx.cut(li); }
+          var mate = self.partner[li];
+          if (mate >= 0 && self.linkAlive[mate]) {
+            // a twin waits for the end of the spin to see whether its partner opened too
+            if (!self.pending[li]) { self.pending[li] = 1; if (fx && fx.pend) fx.pend(li); }
+          } else {
+            self.hp[li]--;
+            if (fx && fx.hit) fx.hit(li);
+            if (self.hp[li] <= 0) { self.linkAlive[li] = 0; if (fx && fx.cut) fx.cut(li); }
+          }
         }
         if (l.a === member) self.openA[li] = now ? 1 : 0; else self.openB[li] = now ? 1 : 0;
       }
@@ -671,9 +746,34 @@ var Rules = (function () {
     return true;
   };
 
-  // Rings with nothing holding them fly off. A ring carrying the key opens every lock.
+  // The finger lifts: a pending twin bow lets go if its partner opened too (or still has a gap
+  // over it), or ties itself again if not.
+  B.endGesture = function (fx) {
+    var changed = false;
+    for (var li = 0; li < this.links.length; li++) {
+      if (!this.linkAlive[li] || !this.pending[li]) continue;
+      var mate = this.partner[li];
+      if (mate < 0 || !this.linkAlive[mate] || this.pending[mate] || this.openA[mate] || this.openB[mate]) {
+        this.linkAlive[li] = 0; this.pending[li] = 0; if (fx && fx.cut) fx.cut(li);
+        if (mate >= 0 && this.linkAlive[mate]) { this.linkAlive[mate] = 0; this.pending[mate] = 0; if (fx && fx.cut) fx.cut(mate); }
+        changed = true;
+      } else { this.pending[li] = 0; if (fx && fx.retie) fx.retie(li); }
+    }
+    if (changed) this.settle(fx);
+  };
+
+  // Tap a wafer: it rocks to its other side.
+  B.flip = function (wi, fx) {
+    if (this.pieces[wi].k !== 'wafer') return false;
+    this.side[wi] = 1 - this.side[wi];
+    if (fx && fx.flip) fx.flip(wi);
+    return true;
+  };
+
+  // Rings with nothing holding them fly off. A ring carrying the key opens every lock;
+  // a fizz ring bursts the links around it; a hop ring turns its target one click.
   B.settle = function (fx) {
-    var changed = true;
+    var changed = true, nudges = null;
     while (changed) {
       changed = false;
       for (var i = 0; i < this.pieces.length; i++) {
@@ -683,14 +783,32 @@ var Rules = (function () {
         changed = true;
         if (fx && fx.free) fx.free(i);
         if (p.item === 'key' && !this.keyOut) { this.keyOut = true; if (fx && fx.unlock) fx.unlock(); }
+        if (p.fizz) {
+          for (var li = 0; li < this.links.length; li++) {
+            var l = this.links[li];
+            if (!this.linkAlive[li] || Math.hypot(l.x - p.x, l.y - p.y) > p.fr) continue;
+            if (l.t === 'lock' && !this.keyOut) continue;
+            this.linkAlive[li] = 0; this.pending[li] = 0; if (fx && fx.cut) fx.cut(li);
+          }
+          if (fx && fx.fizz) fx.fizz(i);
+        }
+        if (this.nudgeTarget[i] >= 0) (nudges = nudges || []).push(i);
       }
+    }
+    if (!nudges) return;
+    for (var n = 0; n < nudges.length; n++) {
+      var from = nudges[n], target = this.nudgeTarget[from], dir = this.pieces[from].nd;
+      if (!this.canTurn(target, dir)) continue;
+      if (fx && fx.nudge) fx.nudge(from, target, dir);
+      this.twistStep(target, dir, fx);
+      this.endGesture(fx);
     }
   };
 
   // For each other piece, the first sweep sample (d outer, sample inner) at which the rod
   // would touch it. RodBlocker in C# returns the piece with the lowest such order, so a
   // precomputed table gives the same answer without re-walking the path every time.
-  B._buildSweep = function (rod) {
+  B._buildSweep = function (rod, waferSide) {
     var reach = TUBE * 0.95, dx = rod.x2 - rod.x1, dy = rod.y2 - rod.y1;
     var len = Math.hypot(dx, dy), samples = Math.max(4, Math.floor(len / 2));
     var order = new Float64Array(this.pieces.length).fill(Infinity);
@@ -701,7 +819,7 @@ var Rules = (function () {
         for (var k = 0; k < this.pieces.length; k++) {
           if (order[k] !== Infinity || k === rod.index) continue;
           var o = this.pieces[k];
-          var dist = isRing(o) ? rimDistance(o, x, y) : segmentDistance(o, x, y);
+          var dist = isRing(o) ? rimDistance(o, x, y) : segmentDistance(isWafer(o) ? waferBar(o, waferSide) : o, x, y);
           if (dist < reach) order[k] = step * (samples + 1) + i;
         }
       }
@@ -714,10 +832,11 @@ var Rules = (function () {
     var list = this.liveLinksOf(ri), linked = {};
     if (!this.keyOut) for (var i = 0; i < list.length; i++) if (this.links[list[i]].t === 'lock') return ri;
     for (i = 0; i < list.length; i++) linked[this.other(list[i], ri)] = true;
-    var order = this._sweep[ri], best = -1, bestOrder = Infinity;
+    var order = this._sweep[ri], order1 = this._sweep1[ri], best = -1, bestOrder = Infinity;
     for (var k = 0; k < this.pieces.length; k++) {
       if (!this.alive[k] || k === ri || linked[k]) continue;
-      if (order[k] < bestOrder) { bestOrder = order[k]; best = k; }
+      var o = this.side[k] && this.pieces[k].k === 'wafer' ? order1[k] : order[k];
+      if (o < bestOrder) { bestOrder = o; best = k; }
     }
     return best;
   };
@@ -732,10 +851,10 @@ var Rules = (function () {
     return true;
   };
 
-  B.isSolved = function () { for (var i = 0; i < this.alive.length; i++) if (this.alive[i]) return false; return true; };
+  B.isSolved = function () { for (var i = 0; i < this.alive.length; i++) if (this.alive[i] && this.pieces[i].k !== 'wafer') return false; return true; };
 
   // ---------- gestures: one touch of the player ----------
-  // { p: pieceIndex, slide: bool, dir: +1 clockwise / -1, steps: 1..7 }
+  // { p: pieceIndex, slide: bool, flip: bool, dir: +1 clockwise / -1, steps: 1..7 }
 
   B.gestures = function () {
     var out = [];
@@ -743,9 +862,14 @@ var Rules = (function () {
       if (!this.alive[i]) continue;
       var p = this.pieces[i];
       if (p.k === 'rod') { if (this.rodBlocker(i) < 0) out.push({ p: i, slide: true, dir: 0, steps: 0 }); }
-      else if (this.canTwist(i)) {
+      else if (p.k === 'wafer') out.push({ p: i, slide: false, flip: true, dir: 0, steps: 0 });
+      else if (p.k === 'arc') {
         // short twists first, so solutions read naturally
-        for (var s = 1; s <= 7; s++) { out.push({ p: i, slide: false, dir: 1, steps: s }); out.push({ p: i, slide: false, dir: -1, steps: s }); }
+        var cw = this.canTurn(i, 1), ccw = this.canTurn(i, -1);
+        for (var s = 1; s <= 7; s++) {
+          if (cw) out.push({ p: i, slide: false, dir: 1, steps: s });
+          if (ccw) out.push({ p: i, slide: false, dir: -1, steps: s });
+        }
       }
     }
     return out;
@@ -753,8 +877,10 @@ var Rules = (function () {
 
   B.apply = function (g, fx) {
     if (g.slide) return this.slide(g.p, fx);
+    if (g.flip) return this.flip(g.p, fx);
     var any = false;
     for (var i = 0; i < g.steps; i++) any = this.twistStep(g.p, g.dir, fx) || any;
+    this.endGesture(fx);
     return any;
   };
 
@@ -762,10 +888,11 @@ var Rules = (function () {
   // Arc turns are stored as whole steps from the start angle, so a state is just small ints.
 
   B.capture = function () {
-    var np = this.pieces.length, nl = this.links.length, s = new Int16Array(np * 2 + nl * 4 + 2), n = 0;
+    var np = this.pieces.length, nl = this.links.length, s = new Int16Array(np * 4 + nl * 5 + 2), n = 0;
     for (var i = 0; i < np; i++) s[n++] = this.alive[i];
     for (i = 0; i < np; i++) s[n++] = Math.round(wrap360(this.gap[i] - this.gap0[i]) / STEP) % 8;
-    for (i = 0; i < nl; i++) { s[n++] = this.linkAlive[i]; s[n++] = this.hp[i]; s[n++] = this.openA[i]; s[n++] = this.openB[i]; }
+    for (i = 0; i < np; i++) { s[n++] = this.budget[i]; s[n++] = this.side[i]; }
+    for (i = 0; i < nl; i++) { s[n++] = this.linkAlive[i]; s[n++] = this.hp[i]; s[n++] = this.openA[i]; s[n++] = this.openB[i]; s[n++] = this.pending[i]; }
     s[n++] = this.keyOut ? 1 : 0;
     s[n++] = this.moves;
     return s;
@@ -775,7 +902,8 @@ var Rules = (function () {
     var np = this.pieces.length, nl = this.links.length, n = 0;
     for (var i = 0; i < np; i++) this.alive[i] = s[n++];
     for (i = 0; i < np; i++) this.gap[i] = wrap360(this.gap0[i] + s[n++] * STEP);
-    for (i = 0; i < nl; i++) { this.linkAlive[i] = s[n++]; this.hp[i] = s[n++]; this.openA[i] = s[n++]; this.openB[i] = s[n++]; }
+    for (i = 0; i < np; i++) { this.budget[i] = s[n++]; this.side[i] = s[n++]; }
+    for (i = 0; i < nl; i++) { this.linkAlive[i] = s[n++]; this.hp[i] = s[n++]; this.openA[i] = s[n++]; this.openB[i] = s[n++]; this.pending[i] = s[n++]; }
     this.keyOut = !!s[n++];
     this.moves = s[n++];
   };
@@ -786,17 +914,24 @@ var Rules = (function () {
     for (var i = 0; i < this.pieces.length; i++) {
       if (!this.alive[i]) out += '-';
       else if (this.pieces[i].k === 'arc') out += String(Math.round(this.gap[i] / STEP) % 8);
+      else if (this.pieces[i].k === 'wafer') out += this.side[i] ? 'x' : 'w';
       else out += 'a';
     }
     out += '|';
     for (var j = 0; j < this.links.length; j++) out += this.linkAlive[j] ? String(this.hp[j]) : '0';
+    // caramel budgets are part of the position (fewer clicks left is a different puzzle)
+    for (i = 0; i < this.pieces.length; i++) if (this.pieces[i].cb >= 0 && this.alive[i]) out += ',' + this.budget[i];
     return out;
   };
 
-  B.toMove = function (g) { return { piece: this.pieces[g.p].id, slide: !!g.slide, dir: g.slide ? 0 : g.dir, steps: g.slide ? 0 : g.steps }; };
+  B.toMove = function (g) {
+    if (g.flip) return { piece: this.pieces[g.p].id, slide: false, flip: true, dir: 0, steps: 0 };
+    return { piece: this.pieces[g.p].id, slide: !!g.slide, dir: g.slide ? 0 : g.dir, steps: g.slide ? 0 : g.steps };
+  };
   B.fromMove = function (m) {
     var p = this.byId[m.piece];
     if (!p) return null;
+    if (m.flip) return { p: p.index, slide: false, flip: true, dir: 0, steps: 0 };
     return m.slide ? { p: p.index, slide: true, dir: 0, steps: 0 } : { p: p.index, slide: false, dir: m.dir < 0 ? -1 : 1, steps: Math.max(1, Math.min(7, m.steps | 0)) };
   };
 
@@ -857,12 +992,13 @@ var Rules = (function () {
 
   function describeMove(m) {
     if (m.slide) return 'Pull needle ' + m.piece;
+    if (m.flip) return 'Flip wafer ' + m.piece;
     return 'Spin ' + m.piece + ' ' + (m.dir > 0 ? 'clockwise' : 'anticlockwise') + ' ×' + m.steps;
   }
 
   return {
-    STEP: STEP, GAP: GAP, TUBE: TUBE, LINK_KINDS: LINK_KINDS,
-    wrap360: wrap360, angleDiff: angleDiff, angleTo: angleTo, isRing: isRing, linkKind: linkKind,
+    STEP: STEP, GAP: GAP, TUBE: TUBE, FIZZ_RADIUS: FIZZ_RADIUS, LINK_KINDS: LINK_KINDS,
+    wrap360: wrap360, angleDiff: angleDiff, angleTo: angleTo, isRing: isRing, isWafer: isWafer, waferBar: waferBar, linkKind: linkKind,
     linkPoint: linkPoint, rimGap: rimGap, rimDistance: rimDistance, segmentDistance: segmentDistance,
     closestOnSegment: closestOnSegment, sanitize: sanitize,
     Board: Board, solveBoard: solveBoard, analyse: analyse, describeMove: describeMove,
@@ -903,7 +1039,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r2 = v => { const n = Math.round(v * 100) / 100; return Object.is(n, -0) ? 0 : n; };
 const deg2rad = d => d * Math.PI / 180;
 const clone = o => JSON.parse(JSON.stringify(o));
-const isRing = p => p.k !== 'rod';
+const isRing = p => p.k === 'loop' || p.k === 'arc';
+const isRod = p => p.k === 'rod';
+const isWafer = p => p.k === 'wafer';
+// a piece's middle: a ring's or wafer's centre (a wafer's pivot), a needle's midpoint
+const centerOf = p => (isRod(p) ? { x: (p.x1 + p.x2) / 2, y: (p.y1 + p.y2) / 2 } : { x: p.x, y: p.y });
+// a wafer's bar on the side it rests on (scenes carry "side"; level data carries "s")
+const waferBarOf = (p, side) => Rules.waferBar(p, side != null ? side : (p.side != null ? p.side : (p.s ? 1 : 0)));
 const pad2 = n => String(n).padStart(2, '0');
 let uidSeq = 1;
 const newUid = () => 'L' + Date.now().toString(36) + (uidSeq++).toString(36);
@@ -936,6 +1078,12 @@ const ICON_PATHS = {
   gear: '<circle cx="8" cy="8" r="1.8"/><path d="M8 2v1.8M8 12.2V14M2 8h1.8M12.2 8H14M3.8 3.8l1.3 1.3M10.9 10.9l1.3 1.3M3.8 12.2l1.3-1.3M10.9 5.1l1.3-1.3"/><circle cx="8" cy="8" r="4.2"/>',
   frost: '<path d="M8 1.8v12.4M2.6 4.9l10.8 6.2M2.6 11.1l10.8-6.2M6.4 2.9L8 4.4l1.6-1.5M6.4 13.1L8 11.6l1.6 1.5"/>',
   lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7M8 9.6v1.4"/>',
+  wafer: '<rect x="2.2" y="6.2" width="11.6" height="3.6" rx="1.2"/><path d="M5 6.2v3.6M8 6.2v3.6M11 6.2v3.6"/><circle cx="3.6" cy="8" r=".8"/>',
+  twin: '<circle cx="3.9" cy="9" r="2.4"/><circle cx="12.1" cy="9" r="2.4"/><path d="M8 2.2l1 2 2.2.3-1.6 1.5.4 2.2L8 7.2 6 8.2l.4-2.2-1.6-1.5 2.2-.3z"/>',
+  caramel: '<path d="M8 2.5c2 2.7 3.6 4.6 3.6 6.6a3.6 3.6 0 0 1-7.2 0c0-2 1.6-3.9 3.6-6.6z"/>',
+  mint: '<path d="M12.6 6.2A5 5 0 1 0 13 9"/><path d="M13.4 3.4l-.6 3.1-3-.8"/>',
+  fizz: '<circle cx="8" cy="8" r="2.4"/><path d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M3.5 12.5l1.2-1.2M11.3 4.7l1.2-1.2"/>',
+  hop: '<circle cx="4" cy="11" r="2.2"/><path d="M5.6 9.4C7 5 10 3.6 13 4.2M10.8 2.6L13 4.2l-1.8 2"/>',
   gem: '<path d="M4.6 3h6.8L14 6.3 8 13.5 2 6.3zM2 6.3h12M6.3 3L5.5 6.3 8 13.5l2.5-7.2L9.7 3"/>',
   key: '<circle cx="5" cy="8" r="2.7"/><path d="M7.7 8H14M12.2 8v2.2M10.2 8v1.6"/>',
   link: '<path d="M6.6 9.4l2.8-2.8M7.4 4.4l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9M8.6 11.6l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9"/>',
@@ -1007,17 +1155,29 @@ function emptyLevel(id = 'new-level', name = 'New level') {
 const numOr = (v, d) => (v === '' || v == null || !isFinite(+v) ? d : +v);
 
 function normalizePiece(raw) {
-  const k = raw.k === 'arc' || raw.k === 'rod' ? raw.k : 'loop';
-  const p = { id: String(raw.id ?? '').trim(), k, c: CANDY[raw.c] ? raw.c : (k === 'rod' ? 'terra' : 'rose') };
+  const k = ['loop', 'arc', 'rod', 'wafer'].includes(raw.k) ? raw.k : 'loop';
+  const p = { id: String(raw.id ?? '').trim(), k, c: CANDY[raw.c] ? raw.c : (k === 'rod' ? 'terra' : k === 'wafer' ? 'honey' : 'rose') };
   if (k === 'rod') {
     Object.assign(p, { x1: numOr(raw.x1, 20), y1: numOr(raw.y1, 60), x2: numOr(raw.x2, 80), y2: numOr(raw.y2, 60), ex: numOr(raw.ex, 1), ey: numOr(raw.ey, 0) });
+  } else if (k === 'wafer') {
+    Object.assign(p, { x: numOr(raw.x, 50), y: numOr(raw.y, 60), len: numOr(raw.len, 16), a0: numOr(raw.a0, 0), a1: numOr(raw.a1, 90) });
+    if (raw.s) p.s = 1;
   } else {
     Object.assign(p, { x: numOr(raw.x, 50), y: numOr(raw.y, 60), r: numOr(raw.r, 10) });
-    if (k === 'arc') p.g = numOr(raw.g, 0);
+    if (k === 'arc') {
+      p.g = numOr(raw.g, 0);
+      if (+raw.cb > 0) p.cb = Math.round(+raw.cb);        // caramel: clicks it can turn
+      if (+raw.ow) p.ow = Math.sign(+raw.ow);              // peppermint: +1 clockwise only, -1 anticlockwise only
+    }
     if (raw.item === 'gem' || raw.item === 'key') p.item = raw.item;
+    if (raw.fizz) { p.fizz = true; if (+raw.fr > 0) p.fr = +raw.fr; }
+    if (raw.nudge) { p.nudge = String(raw.nudge); p.nd = +raw.nd < 0 ? -1 : 1; }
   }
   return p;
 }
+
+// level fields the editor shows and writes itself; anything else is carried through untouched
+const LEVEL_KEYS = new Set(['id', 'name', 'idea', 'difficulty', 'teach', 'aha', 'par', 'introduces', 'tutorial', 'pieces', 'links', 'solution']);
 
 function normalizeLevel(raw, fileName) {
   const lv = emptyLevel();
@@ -1027,10 +1187,15 @@ function normalizeLevel(raw, fileName) {
   lv.teach = String(raw.teach ?? '');
   lv.aha = String(raw.aha ?? '');
   lv.tutorial = Array.isArray(raw.tutorial) ? raw.tutorial.map(String) : [];
+  if (raw.difficulty) lv.difficulty = String(raw.difficulty);
+  if (raw.introduces) lv.introduces = String(raw.introduces);
+  const extra = {};
+  for (const k of Object.keys(raw)) if (!LEVEL_KEYS.has(k)) extra[k] = raw[k];
+  if (Object.keys(extra).length) lv.extra = extra;
   lv.pieces = (raw.pieces || []).map(normalizePiece);
-  lv.links = (raw.links || []).map(l => Array.isArray(l) ? { a: l[0], b: l[1], t: l[2] } : l)
+  lv.links = (raw.links || []).map(l => Array.isArray(l) ? { a: l[0], b: l[1], t: l[2], p: l[3] } : l)
     .filter(l => l && l.a != null && l.b != null)
-    .map(l => ({ a: String(l.a), b: String(l.b), t: Rules.linkKind(l.t) }));
+    .map(l => { const o = { a: String(l.a), b: String(l.b), t: Rules.linkKind(l.t) }; if (o.t === 'twin') o.p = String(l.p || 's'); return o; });
   if (fileName) lv.file = fileName;
   return lv;
 }
@@ -1038,18 +1203,32 @@ function normalizeLevel(raw, fileName) {
 // The exact JSON the Unity game reads (JsonUtility). Field order matches the spec.
 function levelToJson(lv, result) {
   const solved = result && result.solved;
-  const out = { id: lv.id, name: lv.name, idea: lv.idea, teach: lv.teach, aha: lv.aha, par: solved ? result.par : 0 };
+  const out = { id: lv.id, name: lv.name, idea: lv.idea };
+  if (lv.difficulty) out.difficulty = lv.difficulty;
+  Object.assign(out, { teach: lv.teach, aha: lv.aha, par: solved ? result.par : 0 });
+  if (lv.introduces) out.introduces = lv.introduces;
   out.tutorial = lv.tutorial.map(s => s.trim()).filter(Boolean);   // always written, [] = no guided hand
   out.pieces = lv.pieces.map(p => {
     if (p.k === 'rod') return { id: p.id, k: 'rod', x1: r2(p.x1), y1: r2(p.y1), x2: r2(p.x2), y2: r2(p.y2), ex: r2(p.ex), ey: r2(p.ey), c: p.c };
+    if (p.k === 'wafer') {
+      const w = { id: p.id, k: 'wafer', x: r2(p.x), y: r2(p.y), len: r2(p.len), a0: r2(Rules.wrap360(p.a0)), a1: r2(Rules.wrap360(p.a1)) };
+      w.s = p.s ? 1 : 0;
+      w.c = p.c;
+      return w;
+    }
     const o = { id: p.id, k: p.k, x: r2(p.x), y: r2(p.y), r: r2(p.r) };
     if (p.k === 'arc') o.g = r2(Rules.wrap360(p.g));
     o.c = p.c;
     if (p.item) o.item = p.item;
+    if (p.k === 'arc' && p.cb > 0) o.cb = p.cb;
+    if (p.k === 'arc' && p.ow) o.ow = p.ow;
+    if (p.fizz) { o.fizz = true; if (p.fr > 0) o.fr = r2(p.fr); }
+    if (p.nudge) { o.nudge = p.nudge; o.nd = p.nd < 0 ? -1 : 1; }
     return o;
   });
-  out.links = lv.links.map(l => ({ a: l.a, b: l.b, t: Rules.linkKind(l.t) }));
-  out.solution = solved ? result.path.map(m => ({ piece: m.piece, slide: m.slide, dir: m.dir, steps: m.steps })) : [];
+  out.links = lv.links.map(l => (Rules.linkKind(l.t) === 'twin' ? { a: l.a, b: l.b, t: 'twin', p: l.p || 's' } : { a: l.a, b: l.b, t: Rules.linkKind(l.t) }));
+  out.solution = solved ? result.path.map(m => (m.flip ? { piece: m.piece, slide: false, flip: true, dir: 0, steps: 0 } : { piece: m.piece, slide: m.slide, dir: m.dir, steps: m.steps })) : [];
+  if (lv.extra) Object.assign(out, lv.extra);
   return out;
 }
 const levelFileName = (lv, index) => `${pad2(index + 1)}-${(lv.id || 'level').replace(/[^\w.-]+/g, '-')}.json`;
@@ -1330,7 +1509,7 @@ function validate(lv, result) {
     else {
       // a one- or two-click spin doesn't feel earned: start the gap further from its hoop
       for (const m of result.path || []) {
-        if (!m.slide && m.steps < MIN_SPIN_CLICKS)
+        if (!m.slide && !m.flip && m.steps < MIN_SPIN_CLICKS)
           add('warn', `Spin ${m.piece} is only ${m.steps * 45}°. Start its gap at least ${MIN_SPIN_CLICKS * 45}° from the hoop so the spin feels earned.`, [m.piece]);
       }
     }
@@ -1353,7 +1532,9 @@ function validate(lv, result) {
     linkCount.set(l.a, (linkCount.get(l.a) || 0) + 1);
     linkCount.set(l.b, (linkCount.get(l.b) || 0) + 1);
 
+    if (isWafer(a) || isWafer(b)) { add('error', `Link ${l.a} – ${l.b} touches a wafer. Wafers only block candy sticks; they never take links.`, [l.a, l.b], { link: i }); return; }
     if (!isRing(a) && !isRing(b)) { add('error', `Needles ${l.a} and ${l.b} are linked to each other. Links need at least one ring.`, [l.a, l.b], { link: i }); return; }
+    if (l.t === 'twin' && (!isRing(a) || !isRing(b))) add('warn', `Twin bow ${l.a} – ${l.b} is on a needle. Twins are bows between two rings.`, [l.a, l.b], { link: i });
     const pt = Rules.linkPoint(a, b);
 
     if (isRing(a) && isRing(b)) {
@@ -1367,7 +1548,7 @@ function validate(lv, result) {
       const rod = isRing(a) ? b : a, ring = isRing(a) ? a : b;
       const err = Rules.rimDistance(ring, pt.x, pt.y);
       if (err > 1.5) add('error', `Needle ${rod.id} doesn't cross ring ${ring.id}'s rim, so it can't thread it.`, [rod.id, ring.id], { link: i });
-      if (l.t === 'gear' || l.t === 'frost') add('warn', `A ${l.t} link on needle ${rod.id} has no effect; use a hoop (thread) or padlock.`, [rod.id, ring.id], { link: i });
+      if (l.t === 'gear' || l.t === 'frost' || l.t === 'twin') add('warn', `A ${l.t} link on needle ${rod.id} has no effect; use a hoop (thread) or padlock.`, [rod.id, ring.id], { link: i });
     }
 
     for (const p of [a, b]) {
@@ -1382,6 +1563,17 @@ function validate(lv, result) {
     if (p.k === 'arc') {
       const g = Rules.wrap360(p.g);
       if (Math.abs(g / 45 - Math.round(g / 45)) > 1e-6) add('error', `Arc ${p.id}'s gap (${r2(g)}°) is not on a 45° step.`, [p.id]);
+    }
+    if (p.k === 'wafer') {
+      if (!(p.len >= 4)) add('error', `Wafer ${p.id} is too short (${r2(p.len)} u).`, [p.id]);
+      if (Rules.angleDiff(p.a0, p.a1) < 10) add('warn', `Wafer ${p.id}'s two sides point the same way, so flipping it changes nothing.`, [p.id]);
+      continue;
+    }
+    if (p.nudge) {
+      const t = byId.get(p.nudge);
+      if (!t) add('error', `Ring ${p.id}'s hop aims at "${p.nudge}", which isn't on the board.`, [p.id]);
+      else if (t === p) add('error', `Ring ${p.id}'s hop aims at itself.`, [p.id]);
+      else if (t.k !== 'arc') add('warn', `Ring ${p.id}'s hop aims at ${t.id}, which isn't an arc, so the hop turns nothing.`, [p.id, t.id]);
     }
     if (p.k === 'rod') {
       const len = Math.hypot(p.x2 - p.x1, p.y2 - p.y1), el = Math.hypot(p.ex, p.ey);
@@ -1417,7 +1609,7 @@ function validate(lv, result) {
       const o = byId.get(l.a === ring.id ? l.b : l.a);
       if (!o || o === ring) continue;
       if (isRing(o)) { const pt = Rules.linkPoint(ring, o); hoops.push(ang(pt.x, pt.y)); }
-      else for (let k = 0; k <= 400; k++) {
+      else if (isRod(o)) for (let k = 0; k <= 400; k++) {
         const x = o.x1 + (o.x2 - o.x1) * k / 400, y = o.y1 + (o.y2 - o.y1) * k / 400;
         if (Math.abs(Math.hypot(x - ring.x, y - ring.y) - ring.r) < 0.25) needles.push(ang(x, y));
       }
@@ -1431,6 +1623,17 @@ function validate(lv, result) {
   if (usesLock && !keys.length) add('error', 'A padlock is used but no ring carries the key.');
   if (keys.length > 1) add('info', `${keys.length} rings carry a key. Any one of them opens every padlock.`, keys.map(p => p.id));
   if (keys.length && !usesLock) add('info', 'A ring carries a key, but nothing is padlocked.', keys.map(p => p.id));
+  // twin bows come in pairs: each pair key needs exactly two bows
+  const pairs = new Map();
+  lv.links.forEach(l => { if (l.t === 'twin') pairs.set(l.p || 's', (pairs.get(l.p || 's') || 0) + 1); });
+  for (const [key, n] of pairs) if (n !== 2) add('error', `Twin pair "${key}" has ${n} bow${n === 1 ? '' : 's'}. Each pair needs exactly two (set the pair key on each twin link).`);
+  const elements = [];
+  if (lv.pieces.some(p => p.cb > 0)) elements.push('caramel');
+  if (lv.pieces.some(p => p.ow)) elements.push('peppermint');
+  if (lv.pieces.some(p => p.fizz)) elements.push('fizz');
+  if (lv.pieces.some(p => p.nudge)) elements.push("Pip's Hop");
+  if (lv.pieces.some(isWafer)) elements.push('wafer');
+  if (elements.length) add('info', `Uses ${elements.join(', ')}. Keep to one new idea per level (two at most, three on a boss).`);
   const advanced = [...new Set(lv.links.filter(l => l.t !== 'hoop').map(l => l.t))];
   if (advanced.length) add('info', `Uses advanced links (${advanced.join(', ')}). Chapter 1 should stay with hoops, arcs, loops and needles.`);
 
@@ -1471,6 +1674,10 @@ function resizeCanvas() {
 
 function pieceBounds(p) {
   if (p.k === 'rod') return { x0: Math.min(p.x1, p.x2) - 4, y0: Math.min(p.y1, p.y2) - 4, x1: Math.max(p.x1, p.x2) + 4, y1: Math.max(p.y1, p.y2) + 4 };
+  if (p.k === 'wafer') {
+    const a = Rules.waferBar(p, 0), b = Rules.waferBar(p, 1);
+    return { x0: Math.min(p.x, a.x2, b.x2) - 4, y0: Math.min(p.y, a.y2, b.y2) - 4, x1: Math.max(p.x, a.x2, b.x2) + 4, y1: Math.max(p.y, a.y2, b.y2) + 4 };
+  }
   const e = p.r + RING_W / 2;
   return { x0: p.x - e, y0: p.y - e, x1: p.x + e, y1: p.y + e };
 }
@@ -1850,6 +2057,114 @@ function drawKey(c, x, y, s) {
   c.restore();
 }
 
+// A wafer: a striped biscuit bar on a sugar-pearl pivot. In the editor its other side shows as a ghost.
+function drawWafer(c, p) {
+  const drawBar = (bar, ghost) => {
+    const len = Math.hypot(bar.x2 - bar.x1, bar.y2 - bar.y1);
+    if (len < 0.5) return;
+    const ang = Math.atan2(bar.y2 - bar.y1, bar.x2 - bar.x1), w = 3.4;
+    c.save();
+    c.translate(bar.x1, bar.y1); c.rotate(ang);
+    c.beginPath(); c.roundRect ? c.roundRect(-1.2, -w / 2, len + 1.2, w, 1.1) : c.rect(-1.2, -w / 2, len + 1.2, w);
+    if (ghost) { c.setLineDash([0.9, 0.9]); c.lineWidth = 0.35; c.strokeStyle = 'rgba(160,110,50,0.7)'; c.stroke(); c.restore(); return; }
+    c.fillStyle = 'rgba(120,70,30,0.18)'; c.save(); c.translate(0.5, 0.7); c.fill(); c.restore();
+    c.fillStyle = '#EDC17E'; c.fill();
+    c.save(); c.clip();
+    c.strokeStyle = '#C98B4A'; c.lineWidth = 0.5;
+    c.beginPath(); for (let d = 1.6; d < len; d += 2.2) { c.moveTo(d, -w / 2); c.lineTo(d, w / 2); } c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(-1.2, -w / 2, len + 1.2, 0.7);
+    c.restore();
+    c.lineWidth = 0.3; c.strokeStyle = '#9C6A33'; c.stroke();
+    c.restore();
+  };
+  const side = p.side != null ? p.side : (p.s ? 1 : 0);
+  if (p.edit) drawBar(Rules.waferBar(p, 1 - side), true);
+  drawBar(Rules.waferBar(p, side), false);
+  c.beginPath(); c.arc(p.x, p.y, 1.6, 0, Math.PI * 2); c.fillStyle = '#FFE3EC'; c.fill();
+  c.lineWidth = 0.35; c.strokeStyle = '#C46A86'; c.stroke();
+}
+
+// Ring elements: caramel drips (clicks left), a peppermint arrow (the only way it turns).
+function drawRingElements(c, p) {
+  const left = p.budget != null && p.budget >= 0 ? p.budget : (p.cb > 0 ? p.cb : -1);
+  if (p.k === 'arc' && (p.cb > 0 || left >= 0)) {
+    const n = Math.max(0, left), total = Math.max(p.cb || 0, n);
+    const reach = p.r + RING_W * 0.2, size = 1.7, spread = Math.min(26, (size * 2.1 / reach) * 180 / Math.PI);
+    for (let i = 0; i < total; i++) {
+      const a = deg2rad(90 + (i - (total - 1) / 2) * spread);
+      const x = p.x + Math.cos(a) * reach, y = p.y + Math.sin(a) * reach + size * 0.9;
+      c.beginPath();
+      c.moveTo(x, y - size * 1.25);
+      c.bezierCurveTo(x + size * 0.9, y - size * 0.2, x + size, y + size * 0.8, x, y + size);
+      c.bezierCurveTo(x - size, y + size * 0.8, x - size * 0.9, y - size * 0.2, x, y - size * 1.25);
+      if (i < n) { c.fillStyle = '#E8892A'; c.fill(); c.lineWidth = 0.25; c.strokeStyle = '#A3561A'; c.stroke(); }
+      else { c.setLineDash([0.5, 0.5]); c.lineWidth = 0.25; c.strokeStyle = 'rgba(163,86,26,0.6)'; c.stroke(); c.setLineDash([]); }
+    }
+  }
+  if (p.k === 'arc' && p.ow) {
+    // a red-and-white arrow curling round the hole the way it turns
+    const r = Math.max(2.2, p.r * 0.5), dir = p.ow > 0 ? 1 : -1, a0 = deg2rad(200), a1 = deg2rad(200 + dir * 120);
+    c.save(); c.lineCap = 'round';
+    c.beginPath(); c.arc(p.x, p.y, r, a0, a1, dir < 0); c.lineWidth = 1.4; c.strokeStyle = '#FFFFFF'; c.stroke();
+    c.setLineDash([0.9, 0.9]); c.lineWidth = 1.4; c.strokeStyle = '#E8333F'; c.stroke(); c.setLineDash([]);
+    const hx = p.x + Math.cos(a1) * r, hy = p.y + Math.sin(a1) * r, t = a1 + dir * Math.PI / 2;
+    c.beginPath();
+    c.moveTo(hx + Math.cos(t) * 1.8, hy + Math.sin(t) * 1.8);
+    c.lineTo(hx + Math.cos(t + 2.4) * 1.5, hy + Math.sin(t + 2.4) * 1.5);
+    c.lineTo(hx + Math.cos(t - 2.4) * 1.5, hy + Math.sin(t - 2.4) * 1.5);
+    c.closePath(); c.fillStyle = '#E8333F'; c.fill();
+    c.restore();
+  }
+}
+
+// Fizz: a ring of popping candy round the rim, and (in the editor) the reach of its burst.
+function drawFizz(c, p) {
+  c.save();
+  if (p.edit) {
+    c.beginPath(); c.arc(p.x, p.y, p.fr || Rules.FIZZ_RADIUS, 0, Math.PI * 2);
+    c.setLineDash([1.2, 1.2]); c.lineWidth = 0.3; c.strokeStyle = 'rgba(46,196,182,0.7)'; c.stroke(); c.setLineDash([]);
+  }
+  const rr = p.r + RING_W * 0.75;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2, x = p.x + Math.cos(a) * rr, y = p.y + Math.sin(a) * rr;
+    c.beginPath(); c.arc(x, y, i % 2 ? 0.55 : 0.85, 0, Math.PI * 2);
+    c.fillStyle = ['#2EC4B6', '#FF4F6D', '#FFC93C'][i % 3]; c.fill();
+  }
+  c.restore();
+}
+
+// Pip's Hop: dots from the hop ring to its target, and a little arrow showing which way it turns it.
+function drawHopTrail(c, from, to) {
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  if (d < 1) return;
+  c.save();
+  const n = Math.max(3, Math.floor(d / 3));
+  for (let i = 1; i < n; i++) {
+    const k = i / n, x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k - Math.sin(k * Math.PI) * d * 0.18;
+    c.beginPath(); c.arc(x, y, 0.55, 0, Math.PI * 2); c.fillStyle = 'rgba(46,170,120,0.85)'; c.fill();
+  }
+  const dir = from.nd < 0 ? -1 : 1, r = to.r + RING_W * 0.9, a0 = deg2rad(-60), a1 = a0 + dir * deg2rad(45);
+  c.beginPath(); c.arc(to.x, to.y, r, a0, a1, dir < 0); c.lineWidth = 0.6; c.strokeStyle = 'rgba(46,170,120,0.95)'; c.stroke();
+  const hx = to.x + Math.cos(a1) * r, hy = to.y + Math.sin(a1) * r, t = a1 + dir * Math.PI / 2;
+  c.beginPath(); c.moveTo(hx + Math.cos(t) * 1.3, hy + Math.sin(t) * 1.3);
+  c.lineTo(hx + Math.cos(t + 2.3) * 1.1, hy + Math.sin(t + 2.3) * 1.1); c.lineTo(hx + Math.cos(t - 2.3) * 1.1, hy + Math.sin(t - 2.3) * 1.1);
+  c.closePath(); c.fillStyle = 'rgba(46,170,120,0.95)'; c.fill();
+  c.restore();
+}
+
+// The gold star on a twin bow's knot (it glows while it waits for its partner).
+function drawStar(c, x, y, R, glow) {
+  c.save();
+  if (glow) { c.beginPath(); c.arc(x, y, R * 1.7, 0, Math.PI * 2); c.fillStyle = 'rgba(255,214,90,0.45)'; c.fill(); }
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? R * 0.45 : R;
+    c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  c.closePath(); c.fillStyle = '#FFD24A'; c.fill(); c.lineWidth = 0.3; c.strokeStyle = '#B8860B'; c.stroke();
+  c.restore();
+}
+
 function drawItem(c, p) {
   if (!p.item) return;
   const s = clamp(p.r * 0.42, 2.6, 6);
@@ -1863,7 +2178,7 @@ function withPiece(c, sp, fn) {
   if (plain) return fn();
   c.save();
   c.globalAlpha *= sp.alpha;
-  const cx = isRing(sp) ? sp.x : (sp.x1 + sp.x2) / 2, cy = isRing(sp) ? sp.y : (sp.y1 + sp.y2) / 2;
+  const { x: cx, y: cy } = centerOf(sp);
   c.translate(cx + (sp.dx || 0), cy + (sp.dy || 0));
   c.scale(sp.scale || 1, sp.scale || 1);
   c.translate(-cx, -cy);
@@ -1876,27 +2191,30 @@ function withPiece(c, sp, fn) {
 function editScene(lv) {
   const pieces = [], map = new Map();
   for (const p of lv.pieces) {
-    const sp = Object.assign({}, p, { alpha: 1, dx: 0, dy: 0, scale: 1, g: p.k === 'arc' ? p.g : 0 });
+    const sp = Object.assign({}, p, { alpha: 1, dx: 0, dy: 0, scale: 1, g: p.k === 'arc' ? p.g : 0, side: p.s ? 1 : 0, budget: p.cb > 0 ? p.cb : -1, edit: true });
     pieces.push(sp);
     if (!map.has(p.id)) map.set(p.id, sp);
   }
   const links = [];
   lv.links.forEach((l, i) => {
     const a = map.get(l.a), b = map.get(l.b);
-    if (!a || !b || a === b || (!isRing(a) && !isRing(b))) return;
+    if (!a || !b || a === b || (!isRing(a) && !isRing(b)) || isWafer(a) || isWafer(b)) return;
     const pt = Rules.linkPoint(a, b);
-    links.push({ idx: i, a, b, t: Rules.linkKind(l.t), x: pt.x, y: pt.y, hp: l.t === 'frost' ? 2 : 1, alpha: 1, pop: 0 });
+    links.push({ idx: i, a, b, t: Rules.linkKind(l.t), x: pt.x, y: pt.y, hp: l.t === 'frost' ? 2 : 1, alpha: 1, pop: 0, pair: l.p || '' });
   });
   return { pieces, links, keyOut: false };
 }
 
 function drawScene(c, scene, opts = {}) {
   c.setLineDash([]);   // the grid leaves a dash pattern set
-  const rings = scene.pieces.filter(isRing), rods = scene.pieces.filter(p => !isRing(p));
+  const rings = scene.pieces.filter(isRing), rods = scene.pieces.filter(isRod), wafers = scene.pieces.filter(isWafer);
+  wafers.forEach(p => withPiece(c, p, () => drawWafer(c, p)));
+  rings.forEach(p => { if (p.fizz) withPiece(c, p, () => drawFizz(c, p)); });
   rings.forEach(p => withPiece(c, p, () => drawRingShadow(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawRing(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawItem(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawFace(c, p)));
+  rings.forEach(p => withPiece(c, p, () => drawRingElements(c, p)));
 
   const ringLinks = scene.links.filter(l => isRing(l.a) && isRing(l.b));
   const rodLinks = scene.links.filter(l => !isRing(l.a) || !isRing(l.b));
@@ -1905,9 +2223,15 @@ function drawScene(c, scene, opts = {}) {
     if (l.t === 'gear') {
       const gap = Math.max(0, Rules.rimGap(l.a, l.b));
       drawCog(c, l.x, l.y, clamp(gap / 2 + 1.4, 2.6, 5) * (1 + l.pop * 0.5));
-    } else drawLicoriceBow(c, l, l.pop);
+    } else {
+      drawLicoriceBow(c, l, l.pop);
+      if (l.t === 'twin') drawStar(c, l.x, l.y - 0.4, 2.3 * (1 + l.pop * 0.6), l.pending);
+    }
     c.restore();
   }
+  // Pip's Hop: a dotted trail from the hop ring to the arc it will turn
+  const byId = new Map(scene.pieces.map(p => [p.id, p]));
+  for (const p of rings) if (p.nudge && p.alpha > 0.05) { const t = byId.get(p.nudge); if (t && t.alpha > 0.05) drawHopTrail(c, p, t); }
 
   rods.forEach(p => withPiece(c, p, () => drawRodShadow(c, p)));
   rods.forEach(p => withPiece(c, p, () => drawRod(c, p, opts.arrows !== false)));
@@ -2082,7 +2406,8 @@ function outlinePiece(c, p, color, width, dash) {
     c.beginPath(); c.arc(s.x, s.y, p.r * view.scale + pad, 0, Math.PI * 2); c.stroke();
     if (p.r * view.scale - pad > 2) { c.beginPath(); c.arc(s.x, s.y, p.r * view.scale - pad, 0, Math.PI * 2); c.stroke(); }
   } else {
-    const a = toScreen(p.x1, p.y1), b = toScreen(p.x2, p.y2);
+    const bar = isWafer(p) ? waferBarOf(p) : p;
+    const a = toScreen(bar.x1, bar.y1), b = toScreen(bar.x2, bar.y2);
     capsulePath(c, a.x, a.y, b.x, b.y, (ROD_W / 2 + 1.6) * view.scale + 2);
     c.stroke();
   }
@@ -2091,6 +2416,7 @@ function outlinePiece(c, p, color, width, dash) {
 
 function handlePositions(p) {
   const out = [];
+  if (isWafer(p)) return out;   // wafers are shaped in the inspector
   if (isRing(p)) {
     const a = deg2rad(45);
     out.push({ type: 'radius', ...toScreen(p.x + Math.cos(a) * p.r, p.y + Math.sin(a) * p.r) });
@@ -2175,7 +2501,7 @@ function drawEditOverlay(c, scene) {
   if (ui.tool === 'link' && ui.linkFrom && map.get(ui.linkFrom)) {
     const p = map.get(ui.linkFrom);
     outlinePiece(c, p, '#C8643F', 1.5, [4, 3]);
-    const a = isRing(p) ? toScreen(p.x, p.y) : toScreen((p.x1 + p.x2) / 2, (p.y1 + p.y2) / 2);
+    const m = centerOf(p), a = toScreen(m.x, m.y);
     c.save(); c.strokeStyle = '#C8643F'; c.lineWidth = 1.25; c.setLineDash([4, 4]);
     c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(pointer.sx, pointer.sy); c.stroke(); c.restore();
   }
@@ -2193,7 +2519,7 @@ function drawEditOverlay(c, scene) {
     if (!p) continue;
     let s;
     if (isRing(p)) { const a = deg2rad(-45), rr = p.r + RING_W / 2 + 1; s = toScreen(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr); s.x += 4; s.y -= 4; }
-    else { s = toScreen((p.x1 + p.x2) / 2, (p.y1 + p.y2) / 2); s.y -= 12; }
+    else { const m = centerOf(p); s = toScreen(m.x, m.y); s.y -= 12; }
     c.beginPath(); c.arc(s.x, s.y, 7, 0, Math.PI * 2);
     c.fillStyle = sev === 'error' ? '#C0392B' : '#B7791F'; c.fill();
     c.lineWidth = 1.5; c.strokeStyle = '#FFFFFF'; c.stroke();
@@ -2251,6 +2577,10 @@ function nextId(kind, lv, taken = new Set()) {
     if (!used.has('N')) return 'N';
     for (let i = 2; ; i++) if (!used.has('N' + i)) return 'N' + i;
   }
+  if (kind === 'wafer') {
+    if (!used.has('W')) return 'W';
+    for (let i = 2; ; i++) if (!used.has('W' + i)) return 'W' + i;
+  }
   const letters = 'ABCDEFGHIJKLMOPQRSTUVWXYZ';   // N is kept for needles
   for (let round = 1; ; round++)
     for (const ch of letters) { const id = round === 1 ? ch : ch + round; if (!used.has(id)) return id; }
@@ -2258,6 +2588,7 @@ function nextId(kind, lv, taken = new Set()) {
 
 function pickColour(lv, kind) {
   if (kind === 'rod') return 'terra';
+  if (kind === 'wafer') return 'honey';
   const counts = new Map(['rose', 'sky', 'honey', 'sage', 'plum', 'teal', 'cream'].map(c => [c, 0]));
   lv.pieces.forEach(p => { if (isRing(p) && counts.has(p.c)) counts.set(p.c, counts.get(p.c) + 1); });
   let best = 'rose', n = Infinity;
@@ -2270,6 +2601,7 @@ function makePiece(kind, x, y, lv, ghost) {
   const c = pickColour(lv, kind);
   if (kind === 'rod') return { id, k: 'rod', x1: x - 25, y1: y, x2: x + 25, y2: y, ex: 1, ey: 0, c };
   if (kind === 'arc') return { id, k: 'arc', x, y, r: 10, g: 0, c };
+  if (kind === 'wafer') return { id, k: 'wafer', x, y, len: 16, a0: 0, a1: 90, c };
   return { id, k: 'loop', x, y, r: 10, c };
 }
 
@@ -2285,14 +2617,30 @@ function placePiece(kind, bx, by, keepTool) {
 function addLink(fromId, toId, type) {
   const lv = cur(), a = pieceById(lv, fromId), b = pieceById(lv, toId);
   if (!a || !b || a === b) return;
+  if (isWafer(a) || isWafer(b)) { toast('Wafers don’t take links: they only block candy sticks.', 'err'); return; }
   if (!isRing(a) && !isRing(b)) { toast('Two needles can’t be linked. Link a needle to a ring.', 'err'); return; }
   const existing = lv.links.find(l => (l.a === fromId && l.b === toId) || (l.a === toId && l.b === fromId));
   if (existing) {
     if (existing.t === type) { toast(`${fromId} and ${toId} are already linked.`); return; }
     existing.t = type;
+    if (type === 'twin') existing.p = nextTwinPair(lv, existing); else delete existing.p;
     toast(`Changed ${fromId} – ${toId} to ${LINK_NAMES[type].toLowerCase()}.`);
-  } else lv.links.push({ a: fromId, b: toId, t: type });
+  } else {
+    const link = { a: fromId, b: toId, t: type };
+    if (type === 'twin') link.p = nextTwinPair(lv, link);
+    lv.links.push(link);
+    if (type === 'twin') toast(`Twin bow in pair "${link.p}". Twins go in pairs: add its partner next.`);
+  }
   changed({ structure: true });
+}
+
+// A new twin joins a pair that still waits for its partner, or starts a new pair.
+function nextTwinPair(lv, self) {
+  const count = new Map();
+  for (const l of lv.links) if (l !== self && l.t === 'twin') count.set(l.p || 's', (count.get(l.p || 's') || 0) + 1);
+  for (const [key, n] of count) if (n === 1) return key;
+  for (const key of 'stuvwxyz') if (!count.has(key)) return key;
+  return 'p' + count.size;
 }
 
 function removeLink(idx) {
@@ -2328,7 +2676,7 @@ function pasteClipboard(offset = 5) {
     let id = p.id;
     if (pieceById(lv, id) || taken.has(id)) id = nextId(p.k, lv, taken);
     taken.add(id); rename.set(src.id, id); p.id = id;
-    if (isRing(p)) { p.x += offset; p.y += offset; } else { p.x1 += offset; p.x2 += offset; p.y1 += offset; p.y2 += offset; }
+    if (!isRod(p)) { p.x += offset; p.y += offset; } else { p.x1 += offset; p.x2 += offset; p.y1 += offset; p.y2 += offset; }
     fresh.push(p);
   }
   lv.pieces.push(...fresh);
@@ -2343,7 +2691,7 @@ function movePieces(ids, dx, dy, from) {
   for (const p of lv.pieces) {
     if (!ids.has(p.id)) continue;
     const o = from ? from.get(p.id) : p;
-    if (isRing(p)) { p.x = r2(o.x + dx); p.y = r2(o.y + dy); }
+    if (!isRod(p)) { p.x = r2(o.x + dx); p.y = r2(o.y + dy); }
     else { p.x1 = r2(o.x1 + dx); p.y1 = r2(o.y1 + dy); p.x2 = r2(o.x2 + dx); p.y2 = r2(o.y2 + dy); }
   }
 }
@@ -2364,6 +2712,7 @@ function rotateSelection(dir) {
     if (!ui.selection.has(p.id)) continue;
     if (p.k === 'arc') { p.g = snap45(p.g + dir * 45); any = true; }
     if (p.k === 'rod') { p.ex = r2(-p.ex) || 0; p.ey = r2(-p.ey) || 0; any = true; }   // flip which end leads
+    if (p.k === 'wafer') { if (p.s) delete p.s; else p.s = 1; any = true; }                 // start on the other side
   }
   if (any) changed({});
 }
@@ -2373,8 +2722,30 @@ function selectAll() { ui.selection = new Set(cur().pieces.map(p => p.id)); chan
 /* ==========================================================================
    TOOLS
    ========================================================================== */
-const LINK_NAMES = { hoop: 'Hoop', gear: 'Gear', frost: 'Frost', lock: 'Padlock' };
-const PIECE_NAMES = { loop: 'Loop', arc: 'Arc', rod: 'Needle' };
+const LINK_NAMES = { hoop: 'Hoop', gear: 'Gear', frost: 'Frost', lock: 'Padlock', twin: 'Twin bow' };
+const PIECE_NAMES = { loop: 'Loop', arc: 'Arc', rod: 'Needle', wafer: 'Wafer' };
+const ITEM_NAMES = { gem: 'Gem', key: 'Key', caramel: 'Caramel', mint: 'Peppermint', fizz: 'Fizz', hop: "Pip's Hop" };
+
+// Put an item or element on a ring (or take it off). Returns a message when it can't.
+function applyItem(lv, p, type) {
+  if (type === 'gem' || type === 'key') { if (p.item === type) delete p.item; else p.item = type; return null; }
+  if (type === 'caramel') { if (p.k !== 'arc') return 'Caramel goes on arcs.'; if (p.cb > 0) delete p.cb; else p.cb = 3; return null; }
+  if (type === 'mint') {
+    if (p.k !== 'arc') return 'Peppermint goes on arcs.';
+    if (!p.ow) p.ow = 1; else if (p.ow > 0) p.ow = -1; else delete p.ow;   // clockwise, anticlockwise, off
+    return null;
+  }
+  if (type === 'fizz') { if (p.fizz) { delete p.fizz; delete p.fr; } else p.fizz = true; return null; }
+  if (type === 'hop') {
+    if (p.nudge) { delete p.nudge; delete p.nd; return null; }
+    const target = lv.pieces.find(o => o !== p && o.k === 'arc');
+    if (!target) return 'Add an arc for the hop to turn first.';
+    p.nudge = target.id; p.nd = 1;
+    toast(`Hop aims at ${target.id}. Change the target in the inspector.`);
+    return null;
+  }
+  return null;
+}
 
 function setTool(tool, arg) {
   ui.tool = tool;
@@ -2399,7 +2770,7 @@ function updateToolUi() {
   else if (ui.tool === 'link') html = ui.linkFrom
     ? `${LINK_NAMES[ui.linkType]} from <b>${escapeHtml(ui.linkFrom)}</b>: click the second piece <kbd>Esc</kbd> cancel`
     : `${LINK_NAMES[ui.linkType]} link: click the first piece <kbd>Esc</kbd> done`;
-  else if (ui.tool === 'item') html = `Click a ring to give it the ${ui.itemType === 'gem' ? 'Gem' : 'Key'} (click again to remove) <kbd>Esc</kbd> cancel`;
+  else if (ui.tool === 'item') html = `Click a ring to give it ${ITEM_NAMES[ui.itemType] || ui.itemType} (click again to change or remove) <kbd>Esc</kbd> cancel`;
   else if (ui.tool === 'hand') html = 'Drag to pan <kbd>V</kbd> back to select';
   hint.innerHTML = html;
   hint.hidden = !html || ui.mode !== 'edit';
@@ -2425,7 +2796,7 @@ function hitPiece(pieces, bx, by) {
   const tol = 5 / view.scale;
   let best = null, bestD = Infinity;
   for (const p of pieces) if (!isRing(p) && p.alpha !== 0) {
-    const d = Rules.segmentDistance(p, bx, by);
+    const d = Rules.segmentDistance(isWafer(p) ? waferBarOf(p) : p, bx, by);
     if (d < ROD_W / 2 + tol + 1 && d < bestD) { best = p; bestD = d; }
   }
   if (best) return best;
@@ -2487,9 +2858,10 @@ canvas.addEventListener('pointerdown', e => {
     return;
   }
   if (ui.tool === 'item') {
-    if (!hit || !isRing(hit)) { toast('Items go inside rings.'); return; }
+    if (!hit || !isRing(hit)) { toast('Items and elements go on rings.'); return; }
     const p = pieceById(lv, hit.id);
-    if (p.item === ui.itemType) delete p.item; else p.item = ui.itemType;
+    const why = applyItem(lv, p, ui.itemType);
+    if (why) { toast(why, 'err'); return; }
     ui.selection = new Set([p.id]);
     if (!e.shiftKey) setTool('select');
     changed({ structure: true });
@@ -2510,7 +2882,7 @@ canvas.addEventListener('pointerdown', e => {
     } else if (!ui.selection.has(hit.id)) ui.selection = new Set([hit.id]);
     const from = new Map(lv.pieces.filter(p => ui.selection.has(p.id)).map(p => [p.id, clone(p)]));
     const anchor = pieceById(lv, hit.id);
-    drag = { type: 'move', from, startX: pointer.bx, startY: pointer.by, ax: isRing(anchor) ? anchor.x : anchor.x1, ay: isRing(anchor) ? anchor.y : anchor.y1, moved: false };
+    drag = { type: 'move', from, startX: pointer.bx, startY: pointer.by, ax: isRod(anchor) ? anchor.x1 : anchor.x, ay: isRod(anchor) ? anchor.y1 : anchor.y, moved: false };
     canvas.setPointerCapture(e.pointerId);
     changed({ selection: true, commit: false });
     return;
@@ -2660,9 +3032,10 @@ window.addEventListener('pointerup', e => {
     return;
   }
   if (it.item) {
-    if (!hit || !isRing(hit)) { toast('Drop items onto a ring.'); requestRender(); return; }
+    if (!hit || !isRing(hit)) { toast('Drop items and elements onto a ring.'); requestRender(); return; }
     const p = pieceById(cur(), hit.id);
-    p.item = it.item;
+    const why = applyItem(cur(), p, it.item);
+    if (why) { toast(why, 'err'); requestRender(); return; }
     ui.selection = new Set([p.id]);
     changed({ structure: true });
   }
@@ -2746,7 +3119,7 @@ const Play = (() => {
     board.pieces.forEach((p, i) => {
       const f = fly.get(i);
       if (!board.alive[i] && !f) return;
-      const sp = Object.assign({}, p, { g: p.k === 'arc' ? displayAngle(i) : 0, alpha: 1, dx: 0, dy: 0, scale: 1 });
+      const sp = Object.assign({}, p, { g: p.k === 'arc' ? displayAngle(i) : 0, alpha: 1, dx: 0, dy: 0, scale: 1, side: board.side[i], budget: board.budget[i] });
       if (f) {
         const k = clamp((t - f.start) / f.dur, 0, 1);
         if (k > 0) {
@@ -2776,7 +3149,7 @@ const Play = (() => {
       if (!a || !b) return;
       let popT = 0, alpha = 1;
       if (pa) { const k = clamp((t - pa.start) / pa.dur, 0, 1); popT = k > 0 ? k : 0; alpha = 1 - popT; }
-      links.push({ idx: i, a, b, t: l.t, x: l.x, y: l.y, hp: board.hp[i], alpha, pop: popT });
+      links.push({ idx: i, a, b, t: l.t, x: l.x, y: l.y, hp: board.hp[i], alpha, pop: popT, pending: !!board.pending[i] });
     });
 
     if (active) requestRender();
@@ -2795,15 +3168,22 @@ const Play = (() => {
       cut: li => events.push({ type: 'cut', li, step: stepIdx }),
       free: pi => events.push({ type: 'free', pi, step: stepIdx }),
       unlock: () => events.push({ type: 'unlock', step: stepIdx }),
+      retie: li => events.push({ type: 'retie', li, step: stepIdx }),
+      fizz: pi => events.push({ type: 'fizz', pi, step: stepIdx }),
+      nudge: (from, to, dir) => { events.push({ type: 'nudge', pi: to, step: stepIdx }); board.gearTrain(to, dir).forEach((d, m) => turned.set(m, (turned.get(m) || 0) + d * Rules.STEP)); },
     };
     let ok = false;
     if (g.slide) ok = board.slide(g.p, fx);
-    else for (let s = 0; s < g.steps; s++) {
-      stepIdx = s;
-      const train = board.gearTrain(g.p, g.dir);
-      if (!board.twistStep(g.p, g.dir, fx)) break;
-      ok = true;
-      train.forEach((d, m) => turned.set(m, (turned.get(m) || 0) + d * Rules.STEP));
+    else if (g.flip) ok = board.flip(g.p, fx);
+    else {
+      for (let s = 0; s < g.steps; s++) {
+        stepIdx = s;
+        const train = board.gearTrain(g.p, g.dir);
+        if (!board.twistStep(g.p, g.dir, fx)) break;
+        ok = true;
+        train.forEach((d, m) => turned.set(m, (turned.get(m) || 0) + d * Rules.STEP));
+      }
+      if (ok) board.endGesture(fx);   // the finger lifts: twin bows settle
     }
     if (!ok) { board.restore(before); snapBack(); return false; }
 
@@ -2812,8 +3192,8 @@ const Play = (() => {
     board.moves++;
     hint = null;
     const t0 = now();
-    const steps = g.slide ? 1 : g.steps;
-    const dur = g.slide ? 0 : fromDrag ? 170 : 150 * steps + 60;
+    const steps = g.slide || g.flip ? 1 : g.steps;
+    const dur = g.slide || g.flip ? 0 : fromDrag ? 170 : 150 * steps + 60;
 
     // tween every arc that moved (or is visually off its rest angle after a drag)
     board.pieces.forEach((p, i) => {
@@ -2833,6 +3213,9 @@ const Play = (() => {
       if (e.type === 'free' && !(g.slide && e.pi === g.p)) { anims.push({ type: 'fly', pi: e.pi, start: at + 70, dur: 620 }); last = Math.max(last, at + 700); }
       if (e.type === 'hit' && board.links[e.li].t === 'frost' && board.linkAlive[e.li]) addLabel('Cracked!', board.links[e.li].x, board.links[e.li].y, at, '#4F86A3');
       if (e.type === 'unlock') addLabel('Unlocked!', board.pieces[g.p].x || 50, (board.pieces[g.p].y || 60) - 12, at + 120, '#8C6B26');
+      if (e.type === 'retie') addLabel('Tied again!', board.links[e.li].x, board.links[e.li].y - 4, at, '#B8860B');
+      if (e.type === 'fizz') addLabel('Fizz!', board.pieces[e.pi].x, board.pieces[e.pi].y - board.pieces[e.pi].r - 4, at + 60, '#1E9C8F');
+      if (e.type === 'nudge') addLabel('Hop!', board.pieces[e.pi].x, board.pieces[e.pi].y - board.pieces[e.pi].r - 4, at + 120, '#2E9A6E');
     }
     if (g.slide) last = Math.max(last, t0 + 560);
     busyUntil = last;
@@ -2857,7 +3240,7 @@ const Play = (() => {
   function refuse(pi, text, flashPi) {
     const p = board.pieces[pi];
     anims.push({ type: 'shake', pi, start: now(), dur: 380 });
-    const x = isRing(p) ? p.x : (p.x1 + p.x2) / 2, y = isRing(p) ? p.y - p.r - 4 : (p.y1 + p.y2) / 2 - 6;
+    const m = centerOf(p), x = m.x, y = isRing(p) ? p.y - p.r - 4 : m.y - 6;
     addLabel(text, x, y);
     if (flashPi != null && flashPi >= 0) anims.push({ type: 'flash', pi: flashPi, start: now(), dur: 900 });
     requestRender();
@@ -2920,6 +3303,7 @@ const Play = (() => {
       // a tap
       if (p.k === 'loop') return refuse(pr.pi, 'Still tied!');
       if (p.k === 'arc') { const pin = board.pinnedBy(pr.pi); return pin >= 0 ? refuse(pr.pi, 'Pinned!', pin) : refuse(pr.pi, 'Drag to spin!'); }
+      if (p.k === 'wafer') { perform({ p: pr.pi, slide: false, flip: true, dir: 0, steps: 0 }); return; }
       const blocker = board.rodBlocker(pr.pi);
       if (blocker === pr.pi) return refuse(pr.pi, 'Locked!');
       if (blocker >= 0) return refuse(pr.pi, 'In the way!', blocker);
@@ -2929,7 +3313,18 @@ const Play = (() => {
     if (p.k !== 'arc') return;
     const steps = Math.round(pr.delta / 45);
     if (!steps) { snapBack(); return; }
-    perform({ p: pr.pi, slide: false, dir: steps > 0 ? 1 : -1, steps: Math.abs(steps) }, true);
+    const dir = steps > 0 ? 1 : -1;
+    // say why a turn is refused (caramel set, wrong way, a shut padlock in the way)
+    const why = board.whyNot(pr.pi, dir);
+    const say = { caramel: 'Caramel’s set!', oneway: 'One way only!', locked: 'Locked! Free the key', pinned: 'Pinned!' };
+    if (why && say[why]) { snapBack(); return refuse(pr.pi, say[why], why === 'pinned' ? board.pinnedBy(pr.pi) : -1); }
+    // how far it really gets before something stops it (dry run, then put the board back)
+    const snap = board.capture();
+    let reach = 0;
+    while (reach < Math.abs(steps) && board.twistStep(pr.pi, dir)) reach++;
+    board.restore(snap);
+    const moved = perform({ p: pr.pi, slide: false, dir, steps: Math.abs(steps) }, true);
+    if (moved && reach < Math.abs(steps)) { const stop = board.whyNot(pr.pi, dir); if (say[stop]) addLabel(say[stop], board.pieces[pr.pi].x, board.pieces[pr.pi].y - board.pieces[pr.pi].r - 4); }
   }
 
   // ---------- buttons ----------
@@ -3304,6 +3699,8 @@ const PALETTE = [
       tip: 'A ring with a 70° gap. The player drags it round in 45° steps; when the gap arrives over a hoop, that hoop slips off. Gaps must sit on 45° directions. A candy stick through it pins it.' },
     { key: 'rod', name: 'Needle', icon: 'needle', kbd: 'N', place: 'rod', desc: 'Candy stick. Tap to slide out; pins every ring it threads.',
       tip: 'A straight candy stick. Tap to slide it out along its arrow, but only if nothing it isn’t threaded through is in the way. Every ring it threads is pinned until it leaves.' },
+    { key: 'wafer', name: 'Wafer', icon: 'wafer', place: 'wafer', advanced: true, desc: 'Biscuit gate on a pivot. Tap to flip; blocks sticks on its side.',
+      tip: 'A wafer rocks between two angles around its pivot; a tap flips it. It blocks candy sticks wherever it rests and never leaves the board. Set its length and both angles in the inspector; R swaps which side it starts on.' },
   ] },
   { group: 'Links', items: [
     { key: 'hoop', name: 'Hoop', icon: 'hoop', kbd: 'K', link: 'hoop', desc: 'Licorice bow tying two rings, or a candy stick threading a ring.',
@@ -3312,14 +3709,26 @@ const PALETTE = [
       tip: 'Turning one arc turns the other the opposite way. If anything in the gear train is pinned, none of it can turn.' },
     { key: 'frost', name: 'Frost', icon: 'frost', link: 'frost', advanced: true, desc: 'Icy hoop: a gap has to pass over it twice.',
       tip: 'Like a hoop, but the first gap pass only cracks it. The gap has to leave and come back.' },
-    { key: 'lock', name: 'Padlock', icon: 'lock', link: 'lock', advanced: true, desc: 'Ignores gaps until the key ring flies off.',
-      tip: 'Gaps do nothing to it while locked. A padlocked candy stick can’t slide. Everything unlocks when a ring carrying the Key flies off.' },
+    { key: 'lock', name: 'Padlock', icon: 'lock', link: 'lock', advanced: true, desc: 'A wall for gaps until the key ring flies off.',
+      tip: 'While locked, an arc’s gap can’t turn onto it (the ring stops there), and a padlocked candy stick can’t slide. Everything unlocks when a ring carrying the Key flies off.' },
+    { key: 'twin', name: 'Twin bow', icon: 'twin', link: 'twin', advanced: true, desc: 'Gold-star bows in pairs: both must open in one spin.',
+      tip: 'Twin bows come in pairs (same pair key). A gap arriving over one only loosens it; when the finger lifts, both let go if its partner opened in the same spin (or still has a gap over it). Otherwise it ties itself again.' },
   ] },
   { group: 'Items', items: [
     { key: 'gem', name: 'Gem', icon: 'gem', item: 'gem', desc: 'Collectible inside a ring. A reward, no rules.',
       tip: 'Click a ring to put a gem inside it. Collected when that ring flies off.' },
     { key: 'key', name: 'Key', icon: 'key', item: 'key', desc: 'When its ring flies off, every padlock opens.',
       tip: 'Click a ring to put the key inside it. Pair with Padlock links.' },
+  ] },
+  { group: 'Ring elements', items: [
+    { key: 'caramel', name: 'Caramel', icon: 'caramel', item: 'caramel', advanced: true, desc: 'An arc with a few clicks of turn; then it sets.',
+      tip: 'Click an arc to coat it (3 clicks; change the count in the inspector). Every click of turn spends a drip; at zero the arc can’t turn again.' },
+    { key: 'mint', name: 'Peppermint', icon: 'mint', item: 'mint', advanced: true, desc: 'An arc that turns one way only.',
+      tip: 'Click an arc: clockwise only, click again for anticlockwise only, again to remove. Arcs geared to it are held to that too.' },
+    { key: 'fizz', name: 'Fizz', icon: 'fizz', item: 'fizz', advanced: true, desc: 'When it flies off, every bow nearby pops.',
+      tip: 'Click a ring. When it flies off, every link within its reach (24 u, set in the inspector) lets go, except a padlock that is still locked.' },
+    { key: 'hop', name: "Pip's Hop", icon: 'hop', item: 'hop', advanced: true, desc: 'When it flies off, it gives another arc one click.',
+      tip: 'Click a ring, then pick its target arc and direction in the inspector. When the ring flies off, the target turns one click if it can. Make the hop save a move, or it’s decoration.' },
   ] },
 ];
 
@@ -3525,7 +3934,11 @@ function rulesList() {
     el('li', { html: 'A ring with <b>no hoops left flies off</b>. Clear every piece to win.' }),
     el('li', { html: '<b>Candy sticks</b> (needles) slide out along their arrow when tapped, only if nothing they don’t thread is in the way.' }),
     el('li', { html: 'A candy stick through a ring <b>pins</b> it: a pinned arc can’t turn, nor anything geared to it.' }),
-    el('li', { html: '<b>Advanced:</b> gears turn two arcs opposite ways; frost needs two gap passes; padlocks ignore gaps and hold candy sticks until the key ring flies off.' }),
+    el('li', { html: '<b>Advanced:</b> gears turn two arcs opposite ways; frost needs two gap passes; a padlock is a wall for gaps and holds candy sticks until the key ring flies off.' }),
+    el('li', { html: '<b>Twin bows</b> (gold stars) come in pairs: both must open during one spin, or the loose one ties itself again when the finger lifts.' }),
+    el('li', { html: '<b>Caramel</b> arcs spend a click per step and set at zero; <b>peppermint</b> arcs turn one way only (and so does their gear train).' }),
+    el('li', { html: '<b>Fizz</b> rings pop every bow within reach as they leave; a <b>Pip’s Hop</b> ring turns its target arc one click as it leaves.' }),
+    el('li', { html: 'A <b>wafer</b> blocks candy sticks on the side it rests on; a tap flips it. It never leaves and doesn’t count for the win.' }),
     el('li', { html: 'One gesture is one drag (1–7 steps) or one candy stick pull. <b>Par</b> is the fewest gestures, found by the solver.' }));
 }
 
@@ -3535,6 +3948,7 @@ const KIND_DESC = {
   loop: "Closed ring. Can't turn; freed when all its hoops are gone.",
   arc: 'Ring with a gap. Drag to spin; the gap slips hoops off.',
   rod: 'Straight rod. Tap to slide out; pins every ring it threads.',
+  wafer: 'Biscuit gate. Tap to flip; blocks sticks on the side it rests on.',
 };
 
 function renameId(lv, p, next) {
@@ -3545,11 +3959,31 @@ function renameId(lv, p, next) {
   ui.selection = new Set([next]);
 }
 
+const RING_ONLY = ['r', 'g', 'item', 'cb', 'ow', 'fizz', 'fr', 'nudge', 'nd'];
 function convertKind(lv, p, k) {
   if (p.k === k) return;
+  if (k === 'wafer' || p.k === 'wafer') {
+    const m = centerOf(p);
+    const len = p.k === 'rod' ? Math.hypot(p.x2 - p.x1, p.y2 - p.y1) : p.k === 'wafer' ? p.len : (p.r || 10) + 6;
+    const ang = p.k === 'rod' ? Rules.wrap360(Rules.angleTo(p.x1, p.y1, p.x2, p.y2)) : p.k === 'wafer' ? p.a0 : 0;
+    for (const key of [...RING_ONLY, 'x1', 'y1', 'x2', 'y2', 'ex', 'ey', 'len', 'a0', 'a1', 's']) delete p[key];
+    if (k === 'wafer') {
+      Object.assign(p, { k: 'wafer', x: r2(m.x), y: r2(m.y), len: r2(len), a0: snap45(ang), a1: snap45(ang + 90) });
+      const before = lv.links.length;
+      lv.links = lv.links.filter(l => l.a !== p.id && l.b !== p.id);   // wafers never take links
+      if (lv.links.length !== before) toast('Its links were removed: wafers only block candy sticks.');
+    } else if (k === 'rod') {
+      const a = deg2rad(ang);
+      Object.assign(p, { k: 'rod', x1: r2(m.x), y1: r2(m.y), x2: r2(m.x + Math.cos(a) * len), y2: r2(m.y + Math.sin(a) * len), ex: r2(Math.cos(a)), ey: r2(Math.sin(a)) });
+    } else {
+      Object.assign(p, { k, x: r2(m.x), y: r2(m.y), r: 10 });
+      if (k === 'arc') p.g = 0;
+    }
+    return;
+  }
   if (k === 'rod') {
     const x = p.x, y = p.y, r = p.r;
-    for (const key of ['x', 'y', 'r', 'g', 'item']) delete p[key];
+    for (const key of ['x', 'y', ...RING_ONLY]) delete p[key];
     Object.assign(p, { k: 'rod', x1: r2(x - r - 10), y1: y, x2: r2(x + r + 10), y2: y, ex: 1, ey: 0 });
   } else if (p.k === 'rod') {
     const x = (p.x1 + p.x2) / 2, y = (p.y1 + p.y2) / 2;
@@ -3558,7 +3992,7 @@ function convertKind(lv, p, k) {
     if (k === 'arc') p.g = 0;
   } else {
     p.k = k;
-    if (k === 'arc') p.g = p.g ?? 0; else delete p.g;
+    if (k === 'arc') p.g = p.g ?? 0; else { delete p.g; delete p.cb; delete p.ow; }
   }
 }
 
@@ -3573,7 +4007,7 @@ function piecePanel(lv, p) {
   out.push(sec('Piece', null,
     el('div', { class: 'grid2' },
       el('div', null, rowLabel('ID'), textField(() => p.id, v => renameId(lv, p, v.trim()), { mono: true, validate: idCheck, focusKey: 'id' })),
-      el('div', null, rowLabel('Kind'), segmented([['loop', 'Loop'], ['arc', 'Arc'], ['rod', 'Needle']], () => p.k, k => convertKind(lv, p, k), true))),
+      el('div', null, rowLabel('Kind'), segmented([['loop', 'Loop'], ['arc', 'Arc'], ['rod', 'Needle'], ['wafer', 'Wafer']], () => p.k, k => convertKind(lv, p, k), true))),
     rowLabel('Colour', p.c), swatches(() => p.c, c => { p.c = c; }),
     isRing(p) ? rowLabel('Item') : null,
     isRing(p) ? segmented([['', 'None'], ['gem', 'Gem', 'gem'], ['key', 'Key', 'key']], () => p.item || '', v => { if (v) p.item = v; else delete p.item; }, true) : null));
@@ -3593,6 +4027,19 @@ function piecePanel(lv, p) {
       syncers.push(() => { const b = $('inspector').querySelector('[data-sync="gapname"]'); if (b) b.textContent = DIR_NAMES[gNow()] || `${r2(gNow())}°`; });
     }
     out.push(sec('Geometry', 'board units', ...geo));
+    out.push(sec('Elements', 'optional', ...elementFields(lv, p)));
+  } else if (isWafer(p)) {
+    out.push(sec('Geometry', 'board units',
+      el('div', { class: 'grid3' },
+        numField('X', () => p.x, v => { p.x = v; }, { step: 0.5, title: 'Pivot X' }),
+        numField('Y', () => p.y, v => { p.y = v; }, { step: 0.5, title: 'Pivot Y' }),
+        numField('Len', () => p.len, v => { p.len = v; }, { step: 0.5, min: 2, max: 80, title: 'Length of the bar from its pivot' })),
+      rowLabel('Side A points', 'snaps to 45°'), el('div', { class: 'dial-row' }, dial(() => snap45(p.a0), a => { p.a0 = a; }),
+        el('div', { class: 'dial-meta' }, numField('A', () => p.a0, v => { p.a0 = Rules.wrap360(v); }, { step: 45 }))),
+      rowLabel('Side B points', 'snaps to 45°'), el('div', { class: 'dial-row' }, dial(() => snap45(p.a1), a => { p.a1 = a; }),
+        el('div', { class: 'dial-meta' }, numField('B', () => p.a1, v => { p.a1 = Rules.wrap360(v); }, { step: 45 }))),
+      rowLabel('Starts on'), segmented([[0, 'Side A'], [1, 'Side B']], () => (p.s ? 1 : 0), v => { if (v) p.s = 1; else delete p.s; }, true),
+      el('div', { class: 'hint' }, 'A tap rocks it to the other side. It blocks candy sticks where it rests and never leaves. ', el('kbd', null, 'R'), ' swaps the starting side.')));
   } else {
     const lenTxt = () => `${Math.hypot(p.x2 - p.x1, p.y2 - p.y1).toFixed(1)} u at ${r2(Rules.wrap360(Rules.angleTo(p.x1, p.y1, p.x2, p.y2)))}°`;
     const lenEl = el('div', { class: 'ro-value' }, lenTxt());
@@ -3620,8 +4067,9 @@ function piecePanel(lv, p) {
       meta = `rims ${g.toFixed(1)}`;
       if (l.t !== 'gear' && (g < HOOP_GAP.min || g > HOOP_GAP.max)) metaCls = 'warn';
     } else meta = 'threaded';
-    const sel = el('select', { class: 'sel', onchange: e => { l.t = e.target.value; changed({ structure: true }); } },
+    const sel = el('select', { class: 'sel', onchange: e => { l.t = e.target.value; if (l.t === 'twin') l.p = nextTwinPair(lv, l); else delete l.p; changed({ structure: true }); } },
       Rules.LINK_KINDS.map(k => el('option', { value: k, selected: l.t === k }, LINK_NAMES[k] + (k === 'hoop' ? '' : ' *'))));
+    if (l.t === 'twin') meta = `pair ${l.p || 's'} · ` + meta;
     return el('div', { class: 'link-row', onmouseenter: () => { ui.hoverLinkIdx = i; requestRender(); }, onmouseleave: () => { ui.hoverLinkIdx = -1; requestRender(); } },
       sel,
       el('div', { class: 'partner', title: 'Select ' + otherId, onclick: () => { if (other) { ui.selection = new Set([otherId]); ui.hoverLinkIdx = -1; changed({ selection: true, commit: false }); } } },
@@ -3637,6 +4085,31 @@ function piecePanel(lv, p) {
   out.push(el('div', { class: 'sec' }, el('div', { class: 'btn-row', style: 'margin-top:0' },
     el('button', { class: 'btn outline small', onclick: duplicateSelection }, icon('copy'), 'Duplicate'),
     el('button', { class: 'btn outline small', onclick: deleteSelection }, icon('trash'), 'Delete'))));
+  return out;
+}
+
+// Caramel and peppermint (arcs), fizz and Pip's Hop (any ring).
+function elementFields(lv, p) {
+  const out = [];
+  if (p.k === 'arc') {
+    out.push(el('div', { class: 'grid2' },
+      el('div', null, rowLabel('Caramel', 'clicks, 0 = none'),
+        numField('Clicks', () => p.cb || 0, v => { if (v > 0) p.cb = Math.round(v); else delete p.cb; }, { step: 1, min: 0, max: 20, title: 'How many clicks it can turn before the caramel sets' })),
+      el('div', null, rowLabel('Peppermint'),
+        segmented([[0, 'Any'], [1, '↻ only'], [-1, '↺ only']], () => p.ow || 0, v => { if (v) p.ow = v; else delete p.ow; }, true))));
+  }
+  out.push(rowLabel('Fizz', 'bursts nearby bows when it leaves'),
+    el('div', { class: 'grid2' },
+      segmented([[false, 'Off'], [true, 'On', 'fizz']], () => !!p.fizz, v => { if (v) p.fizz = true; else { delete p.fizz; delete p.fr; } }, true),
+      p.fizz ? numField('Reach', () => p.fr || Rules.FIZZ_RADIUS, v => { if (v > 0 && v !== Rules.FIZZ_RADIUS) p.fr = v; else delete p.fr; }, { step: 1, min: 4, max: 80 }) : el('div')));
+  const arcs = lv.pieces.filter(o => o !== p && o.k === 'arc' && o.id);
+  const sel = el('select', { class: 'sel', onchange: e => { const v = e.target.value; if (v) { p.nudge = v; p.nd = p.nd || 1; } else { delete p.nudge; delete p.nd; } changed({ structure: true }); } },
+    el('option', { value: '', selected: !p.nudge }, 'None'),
+    arcs.map(o => el('option', { value: o.id, selected: p.nudge === o.id }, o.id)),
+    p.nudge && !arcs.some(o => o.id === p.nudge) ? el('option', { value: p.nudge, selected: true }, p.nudge + ' (missing)') : null);
+  out.push(rowLabel("Pip's Hop", 'turns another arc one click when it leaves'),
+    el('div', { class: 'grid2' }, sel,
+      p.nudge ? segmented([[1, '↻ cw'], [-1, '↺ ccw']], () => (p.nd < 0 ? -1 : 1), v => { p.nd = v; }, true) : el('div')));
   return out;
 }
 
@@ -4262,7 +4735,7 @@ function boot() {
   renderInspector(true);
   solveBackground();
   // handle for debugging from the devtools console
-  window.KnitKnotEditor = { project, ui, view, files, Rules, Solver, Play, validate, levelToJson, openLevel, setMode, fitView, zoomAt, changed, editScene, saveToFolder, readLevelsFrom, loadLevelsIntoProject, moveLevel };
+  window.KnitKnotEditor = { project, ui, view, files, Rules, Solver, Play, validate, levelToJson, normalizeLevel, openLevel, setMode, fitView, zoomAt, changed, editScene, saveToFolder, readLevelsFrom, loadLevelsIntoProject, moveLevel };
   kv.get('dir').then(h => { if (h) { files.savedDir = h; updateChrome(); } }).catch(() => {});
 }
 boot();
