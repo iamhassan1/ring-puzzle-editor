@@ -471,7 +471,7 @@ select.sel:focus { border-color: var(--accent); }
 <script id="rules-src">
 /* ==========================================================================
    RULES — a straight port of RingPuzzle.Core (Board.cs, Geometry.cs, Solver.cs),
-   twin bows, caramel, peppermint, wafers, fizz, Pip's Hop and the padlock wall included.
+   twin bows, caramel, peppermint, wafers, fizz, Pip's Hop, Captain Pip and the padlock wall included.
    Pure logic, no DOM. The same source runs on the page, inside the solver
    worker and under node for tests, so keep it self-contained.
    Board units: x right, y down, angles in degrees clockwise from +x.
@@ -548,7 +548,7 @@ var Rules = (function () {
         p.cb = d.k === 'arc' && num(d.cb) > 0 ? Math.round(num(d.cb)) : -1;     // caramel clicks, -1 = none
         p.ow = d.k === 'arc' ? Math.sign(num(d.ow)) : 0;                         // peppermint: +1 cw only, -1 ccw only
         p.fizz = !!d.fizz; p.fr = num(d.fr) > 0 ? num(d.fr) : FIZZ_RADIUS;
-        p.nudge = d.nudge ? String(d.nudge) : ''; p.nd = num(d.nd) < 0 ? -1 : 1;
+        p.nudge = d.nudge ? String(d.nudge) : ''; p.nd = num(d.nd) < 0 ? -1 : 1; p.cap = !!d.cap;
       }
       pieces.push(p);
     });
@@ -728,7 +728,8 @@ var Rules = (function () {
         var now = self.gapOver(member, li);
         var was = l.a === member ? self.openA[li] : self.openB[li];
         var locked = l.t === 'lock' && !self.keyOut;
-        if (now && !was && !locked) {
+        if (now && !was && !locked && self.captainHolds(li)) { if (fx && fx.held) fx.held(li); }
+        else if (now && !was && !locked) {
           var mate = self.partner[li];
           if (mate >= 0 && self.linkAlive[mate]) {
             // a twin waits for the end of the spin to see whether its partner opened too
@@ -827,10 +828,21 @@ var Rules = (function () {
     return order;
   };
 
-  // The first piece in a rod's way, the rod itself if a padlock holds it, or -1 if it can leave.
+  // Captain Pip: the crowned ring's last link holds while anything but it and that link's partner is left.
+  B.captainHolds = function (li) {
+    var l = this.links[li], cap = this.pieces[l.a].cap ? l.a : this.pieces[l.b].cap ? l.b : -1;
+    if (cap < 0 || !this.alive[cap] || this.liveLinksOf(cap).length > 1) return false;
+    var mate = this.other(li, cap);
+    for (var i = 0; i < this.pieces.length; i++)
+      if (this.alive[i] && this.pieces[i].k !== 'wafer' && i !== cap && i !== mate) return true;
+    return false;
+  };
+
+  // The first piece in a rod's way, the rod itself if a padlock (or the captain) holds it, or -1 if it can leave.
   B.rodBlocker = function (ri) {
     var list = this.liveLinksOf(ri), linked = {};
     if (!this.keyOut) for (var i = 0; i < list.length; i++) if (this.links[list[i]].t === 'lock') return ri;
+    for (i = 0; i < list.length; i++) if (this.captainHolds(list[i])) return ri;
     for (i = 0; i < list.length; i++) linked[this.other(list[i], ri)] = true;
     var order = this._sweep[ri], order1 = this._sweep1[ri], best = -1, bestOrder = Infinity;
     for (var k = 0; k < this.pieces.length; k++) {
@@ -1083,6 +1095,7 @@ const ICON_PATHS = {
   caramel: '<path d="M8 2.5c2 2.7 3.6 4.6 3.6 6.6a3.6 3.6 0 0 1-7.2 0c0-2 1.6-3.9 3.6-6.6z"/>',
   mint: '<path d="M12.6 6.2A5 5 0 1 0 13 9"/><path d="M13.4 3.4l-.6 3.1-3-.8"/>',
   fizz: '<circle cx="8" cy="8" r="2.4"/><path d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M3.5 12.5l1.2-1.2M11.3 4.7l1.2-1.2"/>',
+  captain: '<path d="M2.5 12.5h11l1-7-3.5 3L8 3.5 5 8.5 1.5 5.5z"/>',
   hop: '<circle cx="4" cy="11" r="2.2"/><path d="M5.6 9.4C7 5 10 3.6 13 4.2M10.8 2.6L13 4.2l-1.8 2"/>',
   gem: '<path d="M4.6 3h6.8L14 6.3 8 13.5 2 6.3zM2 6.3h12M6.3 3L5.5 6.3 8 13.5l2.5-7.2L9.7 3"/>',
   key: '<circle cx="5" cy="8" r="2.7"/><path d="M7.7 8H14M12.2 8v2.2M10.2 8v1.6"/>',
@@ -1172,6 +1185,7 @@ function normalizePiece(raw) {
     if (raw.item === 'gem' || raw.item === 'key') p.item = raw.item;
     if (raw.fizz) { p.fizz = true; if (+raw.fr > 0) p.fr = +raw.fr; }
     if (raw.nudge) { p.nudge = String(raw.nudge); p.nd = +raw.nd < 0 ? -1 : 1; }
+    if (raw.cap) p.cap = true;                           // Captain Pip: leaves last
   }
   return p;
 }
@@ -1224,6 +1238,7 @@ function levelToJson(lv, result) {
     if (p.k === 'arc' && p.ow) o.ow = p.ow;
     if (p.fizz) { o.fizz = true; if (p.fr > 0) o.fr = r2(p.fr); }
     if (p.nudge) { o.nudge = p.nudge; o.nd = p.nd < 0 ? -1 : 1; }
+    if (p.cap) o.cap = true;
     return o;
   });
   out.links = lv.links.map(l => (Rules.linkKind(l.t) === 'twin' ? { a: l.a, b: l.b, t: 'twin', p: l.p || 's' } : { a: l.a, b: l.b, t: Rules.linkKind(l.t) }));
@@ -1632,6 +1647,8 @@ function validate(lv, result) {
   if (lv.pieces.some(p => p.ow)) elements.push('peppermint');
   if (lv.pieces.some(p => p.fizz)) elements.push('fizz');
   if (lv.pieces.some(p => p.nudge)) elements.push("Pip's Hop");
+  if (lv.pieces.some(p => p.cap)) elements.push('Captain Pip');
+  if (lv.pieces.filter(p => p.cap).length > 1) add('warn', 'More than one captain: only one crown per board reads clearly.');
   if (lv.pieces.some(isWafer)) elements.push('wafer');
   if (elements.length) add('info', `Uses ${elements.join(', ')}. Keep to one new idea per level (two at most, three on a boss).`);
   const advanced = [...new Set(lv.links.filter(l => l.t !== 'hoop').map(l => l.t))];
@@ -2165,6 +2182,23 @@ function drawStar(c, x, y, R, glow) {
   c.restore();
 }
 
+// Captain Pip's crown: gold, three round points, a pink gem; it sits on top of the ring.
+function drawCrown(c, x, y, s) {
+  c.save();
+  c.translate(x, y);
+  const w = s * 2.2, h = s * 1.4;
+  c.beginPath();
+  c.moveTo(-w / 2, h / 2);
+  c.lineTo(-w / 2, -h * 0.15); c.lineTo(-w * 0.25, h * 0.15);
+  c.lineTo(0, -h / 2); c.lineTo(w * 0.25, h * 0.15);
+  c.lineTo(w / 2, -h * 0.15); c.lineTo(w / 2, h / 2); c.closePath();
+  c.fillStyle = '#F2B81F'; c.fill();
+  c.lineWidth = 0.6; c.strokeStyle = '#A8730A'; c.stroke();
+  for (const px of [-w / 2, 0, w / 2]) { c.beginPath(); c.arc(px, px === 0 ? -h / 2 : -h * 0.15, s * 0.28, 0, Math.PI * 2); c.fillStyle = '#FFD24A'; c.fill(); c.stroke(); }
+  c.beginPath(); c.arc(0, h * 0.12, s * 0.32, 0, Math.PI * 2); c.fillStyle = '#E8337A'; c.fill();
+  c.restore();
+}
+
 function drawItem(c, p) {
   if (!p.item) return;
   const s = clamp(p.r * 0.42, 2.6, 6);
@@ -2214,6 +2248,7 @@ function drawScene(c, scene, opts = {}) {
   rings.forEach(p => withPiece(c, p, () => drawRing(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawItem(c, p)));
   rings.forEach(p => withPiece(c, p, () => drawFace(c, p)));
+  rings.forEach(p => { if (p.cap) withPiece(c, p, () => drawCrown(c, p.x, p.y - p.r - 3.2, Math.max(3.2, p.r * 0.38))); });
   rings.forEach(p => withPiece(c, p, () => drawRingElements(c, p)));
 
   const ringLinks = scene.links.filter(l => isRing(l.a) && isRing(l.b));
@@ -2724,7 +2759,7 @@ function selectAll() { ui.selection = new Set(cur().pieces.map(p => p.id)); chan
    ========================================================================== */
 const LINK_NAMES = { hoop: 'Hoop', gear: 'Gear', frost: 'Frost', lock: 'Padlock', twin: 'Twin bow' };
 const PIECE_NAMES = { loop: 'Loop', arc: 'Arc', rod: 'Needle', wafer: 'Wafer' };
-const ITEM_NAMES = { gem: 'Gem', key: 'Key', caramel: 'Caramel', mint: 'Peppermint', fizz: 'Fizz', hop: "Pip's Hop" };
+const ITEM_NAMES = { gem: 'Gem', key: 'Key', caramel: 'Caramel', mint: 'Peppermint', fizz: 'Fizz', hop: "Pip's Hop", captain: 'Captain Pip' };
 
 // Put an item or element on a ring (or take it off). Returns a message when it can't.
 function applyItem(lv, p, type) {
@@ -2736,6 +2771,7 @@ function applyItem(lv, p, type) {
     return null;
   }
   if (type === 'fizz') { if (p.fizz) { delete p.fizz; delete p.fr; } else p.fizz = true; return null; }
+  if (type === 'captain') { if (p.cap) delete p.cap; else { lv.pieces.forEach(o => delete o.cap); p.cap = true; } return null; }
   if (type === 'hop') {
     if (p.nudge) { delete p.nudge; delete p.nd; return null; }
     const target = lv.pieces.find(o => o !== p && o.k === 'arc');
@@ -3727,6 +3763,8 @@ const PALETTE = [
       tip: 'Click an arc: clockwise only, click again for anticlockwise only, again to remove. Arcs geared to it are held to that too.' },
     { key: 'fizz', name: 'Fizz', icon: 'fizz', item: 'fizz', advanced: true, desc: 'When it flies off, every bow nearby pops.',
       tip: 'Click a ring. When it flies off, every link within its reach (24 u, set in the inspector) lets go, except a padlock that is still locked.' },
+    { key: 'captain', name: 'Captain Pip', icon: 'captain', item: 'captain', advanced: true, desc: 'The crowned ring leaves last.',
+      tip: 'Click a ring to crown it (one crown per board). Its last hoop holds while anything but it and that hoop’s partner is left, so freeing it early only wastes a move. Place it where it changes the plan.' },
     { key: 'hop', name: "Pip's Hop", icon: 'hop', item: 'hop', advanced: true, desc: 'When it flies off, it gives another arc one click.',
       tip: 'Click a ring, then pick its target arc and direction in the inspector. When the ring flies off, the target turns one click if it can. Make the hop save a move, or it’s decoration.' },
   ] },
@@ -3959,7 +3997,7 @@ function renameId(lv, p, next) {
   ui.selection = new Set([next]);
 }
 
-const RING_ONLY = ['r', 'g', 'item', 'cb', 'ow', 'fizz', 'fr', 'nudge', 'nd'];
+const RING_ONLY = ['r', 'g', 'item', 'cb', 'ow', 'fizz', 'fr', 'nudge', 'nd', 'cap'];
 function convertKind(lv, p, k) {
   if (p.k === k) return;
   if (k === 'wafer' || p.k === 'wafer') {
@@ -4088,7 +4126,7 @@ function piecePanel(lv, p) {
   return out;
 }
 
-// Caramel and peppermint (arcs), fizz and Pip's Hop (any ring).
+// Caramel and peppermint (arcs); Captain Pip, fizz and Pip's Hop (any ring).
 function elementFields(lv, p) {
   const out = [];
   if (p.k === 'arc') {
@@ -4098,6 +4136,8 @@ function elementFields(lv, p) {
       el('div', null, rowLabel('Peppermint'),
         segmented([[0, 'Any'], [1, '↻ only'], [-1, '↺ only']], () => p.ow || 0, v => { if (v) p.ow = v; else delete p.ow; }, true))));
   }
+  out.push(rowLabel('Captain Pip', 'the crowned ring leaves last'),
+    segmented([[false, 'Off'], [true, 'Crown', 'captain']], () => !!p.cap, v => { if (v) { lv.pieces.forEach(o => delete o.cap); p.cap = true; } else delete p.cap; }, true));
   out.push(rowLabel('Fizz', 'bursts nearby bows when it leaves'),
     el('div', { class: 'grid2' },
       segmented([[false, 'Off'], [true, 'On', 'fizz']], () => !!p.fizz, v => { if (v) p.fizz = true; else { delete p.fizz; delete p.fr; } }, true),
