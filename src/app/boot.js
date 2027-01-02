@@ -48,11 +48,12 @@ async function boot() {
   await Promise.all([artReady, document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 14px Fredoka'), document.fonts.load('700 14px Nunito')]).catch(() => {}) : 0]);
   const back = restoreAutosave(); if (!back) { project.levels = [emptyLevel()]; project.current = 0; } resetHistory(); renderShelf();
   const click = (id, fn) => $(id).addEventListener('click', fn);
-  click('undoBtn', undo); click('redoBtn', redo); click('buildBtn', () => setMode('build')); click('playBtn', () => setMode('play')); click('levelsBtn', openLevels); click('tutorialBtn', () => Tutorial.start()); click('moreBtn', () => ($('menu').hidden ? openMenu() : closeMenu()));
+  click('undoBtn', undo); click('redoBtn', redo); click('buildBtn', () => setMode('build')); click('playBtn', () => setMode('play')); click('levelsBtn', openLevels); click('designBtn', openDesign); click('designLink', openDesign); click('tutorialBtn', () => Tutorial.start()); click('moreBtn', () => ($('menu').hidden ? openMenu() : closeMenu()));
   click('zoomIn', () => zoomBy(1.2)); click('zoomOut', () => zoomBy(1 / 1.2)); click('fitBtn', fitView); click('playUndo', () => Play.undo()); click('playAgain', () => Play.restart()); click('playHint', () => Play.askHint()); click('playShow', () => Play.showMe()); click('showNext', () => Play.showNext()); click('privacyBtn', openAbout);
   $('fileIn').addEventListener('change', e => { openFiles(e.target.files); e.target.value = ''; }); window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
   window.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #moreBtn')) closeMenu(); });
   new ResizeObserver(resizeCanvas).observe($('stage')); window.addEventListener('resize', () => Tutorial.follow()); document.addEventListener('scroll', () => Tutorial.follow(), true); resizeCanvas(); changed({ keep: true }); Count.visit(); document.body.classList.add('ready');
+  if (Count.wish === 'off' || Count.wish === 'on') toast(Count.mine ? 'Your visits in this browser are not counted now.' : 'Visits in this browser are counted again.', 'yes');
   let known = back; try { known = known || localStorage.getItem(SEEN_KEY); } catch (e) { /* private window */ } if (!known) Tutorial.welcome();
   window.GummyEditor = { project, ui, view, Rules, Solver, Play, Problems, Tutorial, Count, EXAMPLES, normalizeLevel, levelToJson, findProblems, openFiles, setMode, toScreen, cur, changed };
 }

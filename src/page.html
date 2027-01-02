@@ -12,7 +12,7 @@
 <header class="top">
   <div class="brand"><img data-pic="logo" alt="Gummy Rings"><div><h1>Level Editor</h1><span id="levelName"></span></div></div>
   <div class="mode" role="group" aria-label="Build or play"><button id="buildBtn" aria-pressed="true" data-i="pen">Build</button><button id="playBtn" aria-pressed="false" data-i="play">Play</button></div>
-  <nav><button class="btn quiet" id="undoBtn" data-i="undo">Undo</button><button class="btn quiet slim" id="redoBtn" aria-label="Redo" title="Redo" data-i="redo"></button><span class="bar"></span><button class="btn quiet" id="levelsBtn" data-i="levels">Levels</button><button class="btn quiet" id="tutorialBtn" data-i="cap">Tutorial</button><button class="btn quiet" id="moreBtn" aria-haspopup="menu" aria-expanded="false" data-i="more">More</button></nav>
+  <nav><button class="btn quiet" id="undoBtn" data-i="undo">Undo</button><button class="btn quiet slim" id="redoBtn" aria-label="Redo" title="Redo" data-i="redo"></button><span class="bar"></span><button class="btn quiet" id="levelsBtn" data-i="levels">Levels</button><button class="btn quiet" id="tutorialBtn" data-i="cap">Tutorial</button><button class="btn quiet" id="designBtn" data-i="bulb">My design</button><button class="btn quiet" id="moreBtn" aria-haspopup="menu" aria-expanded="false" data-i="more">More</button></nav>
   <div id="menu" role="menu" hidden></div>
 </header>
 <main>
@@ -32,13 +32,14 @@
   </div>
   <aside class="panel" id="panel" aria-label="Help and settings"></aside>
 </main>
-<footer><span>A level that can be solved is not always a level worth solving.</span><button class="link" id="privacyBtn">About and privacy</button></footer>
+<footer><span>A level that can be solved is not always a level worth solving. <button class="link" id="designLink">How I design levels</button></span><button class="link" id="privacyBtn">About and privacy</button></footer>
 <div id="tour" hidden><div id="tourHole"></div><div id="tourCard" role="dialog" aria-label="Tutorial"></div></div>
 <div id="live" role="status" aria-live="polite"></div>
 <input type="file" id="fileIn" accept=".json,application/json" multiple hidden>
 <noscript>This editor needs JavaScript.</noscript>
 <script type="application/json" id="art">/*@@ART@@*/</script>
 <script type="application/json" id="examples">/*@@EXAMPLES@@*/</script>
+<script type="application/json" id="curve">/*@@CURVE@@*/</script>
 <script id="rules">/*@@RULES@@*/</script>
 <script>/*@@APP@@*/</script>
 </body>

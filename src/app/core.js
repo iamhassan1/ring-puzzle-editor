@@ -3,7 +3,7 @@
    ========================================================================== */
 // Visitor counting. Paste your GoatCounter code between the quotes: for https://gummy.goatcounter.com
 // it is 'gummy'. Empty means nothing is counted and nothing is sent anywhere.
-const GOATCOUNTER_CODE = '';
+const GOATCOUNTER_CODE = 'mhassansajjad';
 
 /* ==========================================================================
    SMALL HELPERS
@@ -57,17 +57,20 @@ function icon(name) {
 const Count = (() => {
   const from = (new URLSearchParams(location.search).get('from') || '').replace(/[^\w-]/g, '').slice(0, 20);
   const on = /^[a-z0-9-]+$/i.test(GOATCOUNTER_CODE), local = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:';
+  // the owner's own visits: open the page once with ?count=off in each browser you use (?count=on turns it back)
+  const wish = new URLSearchParams(location.search).get('count'); let mine = false;
+  try { if (wish === 'off') localStorage.setItem('gummy.dont-count', '1'); if (wish === 'on') localStorage.removeItem('gummy.dont-count'); mine = !!localStorage.getItem('gummy.dont-count'); } catch (e) { /* private window */ }
   const said = new Set(), log = [];
   function send(name, event) {
     if (said.has(name)) return;            // each thing once per visit
     said.add(name); log.push(name);
-    if (!on || local || navigator.webdriver) return;
+    if (!on || local || mine || navigator.webdriver) return;
     const q = new URLSearchParams({ p: name + (from ? '-from-' + from : ''), t: name, s: String(screen.width), rnd: Math.random().toString(36).slice(2, 7) });
     if (event) q.set('e', 'true'); else if (document.referrer) q.set('r', document.referrer);
     const url = `https://${GOATCOUNTER_CODE}.goatcounter.com/count?${q}`;
     try { if (!navigator.sendBeacon || !navigator.sendBeacon(url)) new Image().src = url; } catch (e) { /* counting must never break the page */ }
   }
-  return { on, log, visit: () => send('level-editor', false), event: name => send(name, true) };
+  return { on, log, mine, wish, visit: () => send('level-editor', false), event: name => send(name, true) };
 })();
 
 /* ==========================================================================

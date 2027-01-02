@@ -49,7 +49,7 @@ const Tutorial = (() => {
   function finish() {
     stop(false); Count.event('tutorial-finished');
     openWindow('You made a level!', [el('div', { class: 'guide' }, pic('popsy_cheer', 'hero'), el('div', null, el('p', { class: 'lead' }, 'You built it, checked it and solved it. The first level of the real game is just like this.'), el('p', null, 'But a level that can be solved is not always a level worth solving. The next question is: does it make the player think?'), el('div', { class: 'col' },
-      el('button', { class: 'btn big', onclick: () => { closeWindow(); setMode('build'); openGuide('rod'); } }, 'Next: make it harder with a stick'), el('button', { class: 'btn', onclick: () => { closeWindow(); openExample(EXAMPLES.findIndex(e => e._group === 'plan'), true); } }, icon('play'), 'Play a level that needs a plan'), el('button', { class: 'btn quiet', onclick: () => { closeWindow(); setMode('build'); } }, 'Build on my own'))))], 'wide');
+      el('button', { class: 'btn big', onclick: () => { closeWindow(); setMode('build'); openGuide('rod'); } }, 'Next: make it harder with a stick'), el('button', { class: 'btn', onclick: () => { closeWindow(); openExample(EXAMPLES.findIndex(e => e._group === 'plan'), true); } }, icon('play'), 'Play a level that needs a plan'), el('button', { class: 'btn', onclick: openDesign }, icon('bulb'), 'How I design levels'), el('button', { class: 'btn quiet', onclick: () => { closeWindow(); setMode('build'); } }, 'Build on my own'))))], 'wide');
   }
   const buttonOf = (s, t) => (s.next ? $('tourCard').querySelector('button') : t.matches('button') ? t : t.querySelector('button'));
   function rectOf(t) { return t instanceof Element ? t.getBoundingClientRect() : t; }
