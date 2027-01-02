@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gummy Rings · Level Editor</title>
+<meta name="description" content="Build, check and play your own levels for Gummy Rings: Rotate Puzzle.">
+<link rel="icon" id="favicon" href="data:,">
+<style>/*@@STYLE@@*/</style>
+</head>
+<body data-mode="build">
+<header class="top">
+  <div class="brand"><img data-pic="logo" alt="Gummy Rings"><div><h1>Level Editor</h1><span id="levelName"></span></div></div>
+  <div class="mode" role="group" aria-label="Build or play"><button id="buildBtn" aria-pressed="true" data-i="pen">Build</button><button id="playBtn" aria-pressed="false" data-i="play">Play</button></div>
+  <nav><button class="btn quiet" id="undoBtn" data-i="undo">Undo</button><button class="btn quiet slim" id="redoBtn" aria-label="Redo" title="Redo" data-i="redo"></button><span class="bar"></span><button class="btn quiet" id="levelsBtn" data-i="levels">Levels</button><button class="btn quiet" id="tutorialBtn" data-i="cap">Tutorial</button><button class="btn quiet" id="moreBtn" aria-haspopup="menu" aria-expanded="false" data-i="more">More</button></nav>
+  <div id="menu" role="menu" hidden></div>
+</header>
+<main>
+  <aside class="shelf" aria-label="Pieces"><h2>Start with these</h2><div id="shelfStart"></div><details><summary>Trickier pieces</summary><div id="shelfMore"></div></details></aside>
+  <div class="middle">
+    <div class="status" id="status"></div>
+    <div class="stage" id="stage">
+      <canvas id="board" tabindex="0" aria-label="The board. Use comma and full stop to choose a piece, and the arrow keys to move or turn it."></canvas>
+      <div id="joins"></div>
+      <div id="hint" class="hint" hidden></div>
+      <div class="hud"><div id="hudMoves"></div><div id="hudStars"></div></div>
+      <div class="playbar"><p id="playHelp" hidden></p><div><button class="btn" id="showNext" hidden data-i="next">Next step</button><button class="btn" id="playUndo" data-i="undo">Undo</button><button class="btn" id="playAgain" data-i="restart">Again</button><button class="btn" id="playHint" data-i="bulb">Hint</button><button class="btn" id="playShow" data-i="cap">Show me</button></div></div>
+      <div class="zoom"><button class="btn slim" id="zoomOut" aria-label="Smaller" title="Smaller" data-i="minus"></button><button class="btn slim" id="zoomIn" aria-label="Bigger" title="Bigger" data-i="plus"></button><button class="btn slim" id="fitBtn" aria-label="See the whole board" title="See the whole board" data-i="fit"></button></div>
+      <div id="playCard" class="playcard" hidden></div>
+      <div id="toasts"></div>
+    </div>
+  </div>
+  <aside class="panel" id="panel" aria-label="Help and settings"></aside>
+</main>
+<footer><span>A level that can be solved is not always a level worth solving.</span><button class="link" id="privacyBtn">About and privacy</button></footer>
+<div id="tour" hidden><div id="tourHole"></div><div id="tourCard" role="dialog" aria-label="Tutorial"></div></div>
+<div id="live" role="status" aria-live="polite"></div>
+<input type="file" id="fileIn" accept=".json,application/json" multiple hidden>
+<noscript>This editor needs JavaScript.</noscript>
+<script type="application/json" id="art">/*@@ART@@*/</script>
+<script type="application/json" id="examples">/*@@EXAMPLES@@*/</script>
+<script id="rules">/*@@RULES@@*/</script>
+<script>/*@@APP@@*/</script>
+</body>
+</html>

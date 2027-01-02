@@ -302,16 +302,17 @@
     function reach(i) {
       var s0 = Math.round(wrap360(board.gap[i] - board.gap0[i]) / STEP) % 8, wall = 0, seen = 1 << s0, arrived = 0;
       linksOf(i).forEach(function (li) { if (shut(li)) wall |= board._mask[i][li]; });
-      var any = null;
-      [1, -1].forEach(function (d) {
-        var t = turns(i, d);
-        if (!t.ok) { any = any || t; return; }
-        for (var k = 1, s = s0; k < 9; k++) {
+      var any = null, ways = [1, -1].filter(function (d) { var t = turns(i, d); if (!t.ok) any = any || t; return t.ok; });
+      // step by step from everywhere it can rest: a gap may leave its start and come back to it
+      for (var q = [s0]; q.length;) {
+        var s = q.pop();
+        ways.forEach(function (d) {
           var n = (s + d + 8) % 8;
-          if (wall >> n & 1 && !(wall >> s & 1)) break;
-          s = n; seen |= 1 << s; arrived |= 1 << s;
-        }
-      });
+          if (wall >> n & 1 && !(wall >> s & 1)) return;
+          arrived |= 1 << n;
+          if (!(seen >> n & 1)) { seen |= 1 << n; q.push(n); }
+        });
+      }
       return { at: arrived, no: arrived ? null : any };
     }
     // why this ring's gap can never open this link, or null if it might
@@ -386,24 +387,35 @@
   }
 
   // ---------- the careless player ----------
-  // The level engine's "greedy" test player, in short: always make the move that frees the most right
-  // now, choose at random between equals, never plan. Returns how many of its tries cleared the board
-  // within `budget` moves. A level it nearly always clears does not ask for much thinking.
+  // The level engine's "sweeper" test player (its main yardstick): pick any piece that frees something
+  // now, turn it as far as it pays, never plan. Returns how many of its tries cleared the board within
+  // `budget` moves. A level it nearly always clears does not ask for much thinking.
+  // With o.keep it plays "greedy" (always what frees the most), which finds a way out more often.
   function carelessPlayer(board, budget, o) {
     o = o || {};
     var start = board.capture(), runs = o.runs || 200, until = Date.now() + (o.ms || 2000), seed = 12345, memo = new Map();
-    var rnd = function (n) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor(seed / 0x7fffffff * n) % n; };
+    var rnd = function (n) { seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return Math.floor(((t ^ t >>> 14) >>> 0) / 4294967296 * n); };
+    var simple = !board.pieces.some(function (p) { return p.fizz || p.nudge || p.cap; });
     var choices = function (s) {
       board.restore(s);
       var k = board.foldKey();
       if (!o.keep && memo.has(k)) return memo.get(k);   // (a kept line must be this board's own moves)
-      var w = board.weight(), all = new Map();
+      // as in the lab: a ring held by plain hoops only is swept right off, never left half way
+      var w = board.weight(), all = new Map(), whole = o.keep || !simple ? [] : board.pieces.map(function (p, i) {
+        return p.k === 'arc' && !p.ow && !(p.cb >= 0) && board.liveLinksOf(i).every(function (li) { var l = board.links[li]; return (l.t === 'hoop' || l.t === 'lock' && board.keyOut) && board.pieces[board.other(li, i)].k !== 'rod'; });
+      });
       board.eachMove(s, function (b, g) {
         var nk = b.foldKey();
-        if (nk !== k && !all.has(nk)) all.set(nk, { s: b.capture(), g: g, gain: w - b.weight(), won: b.isSolved() });
+        if (whole[g.p] && b.alive[g.p]) return;
+        if (nk !== k && !all.has(nk)) all.set(nk, { s: b.capture(), g: g, p: g.p, gain: w - b.weight(), won: b.isSolved() });
       });
       var list = Array.from(all.values()), top = list.reduce(function (m, c) { return Math.max(m, c.gain); }, 0);
-      if (top > 0) list = list.filter(function (c) { return c.gain === top; });
+      if (top > 0) list = list.filter(function (c) { return o.keep ? c.gain === top : c.gain > 0; });
+      if (!o.keep && top > 0) {
+        var by = new Map();
+        list.forEach(function (c) { var l = by.get(c.p); if (!l || c.gain > l[0].gain) by.set(c.p, [c]); else if (c.gain === l[0].gain) l.push(c); });
+        list = Array.from(by.values());      // one entry per piece, each with its best turns
+      }
       memo.set(k, list);
       return list;
     };
@@ -414,6 +426,7 @@
         var c = choices(s);
         if (!c.length) break;
         var pick = c[rnd(c.length)];
+        if (Array.isArray(pick)) pick = pick[rnd(pick.length)];
         if (o.keep) trail = { g: pick.g, parent: trail };
         if (pick.won) { passed++; if (o.keep && (!shortest || used < shortest.n)) shortest = { n: used, trail: trail }; break; }
         s = pick.s;
