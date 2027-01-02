@@ -42,7 +42,7 @@ main { display: grid; grid-template-columns: 244px minmax(0, 1fr) 282px; min-hei
 .playcard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(400px, 92%); display: grid; justify-items: center; gap: 8px; padding: 18px; text-align: center; border-radius: 22px; background: var(--paper); box-shadow: 0 0 0 4px var(--berry-deep), 0 16px 40px rgba(90,42,53,.4); } .playcard h2 { font-size: 26px; } .playcard .mascot { width: 92px; } .stars img { width: 40px; } .playcard .row { justify-content: center; }
 #toasts { position: absolute; left: 50%; bottom: 66px; transform: translateX(-50%); display: grid; gap: 6px; width: max-content; max-width: 92%; z-index: 3; } .toast { padding: 9px 16px; border-radius: 14px; background: var(--ink); color: #fff; box-shadow: 0 6px 18px rgba(90,42,53,.3); } .toast.no { background: var(--bad); } .toast.yes { background: var(--good); }
 
-.box { margin-bottom: 10px; padding: 12px; border-radius: var(--r); background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--line); } .box header { display: flex; justify-content: space-between; align-items: center; } .problem { margin-top: 8px; padding: 10px; border-radius: 11px; background: #FFF5DF; border-left: 5px solid #E5A94A; font-size: 14px; } .problem.stop { background: #FFEDF1; border-color: var(--bad); } .problem .row { margin-top: 8px; } .problem .btn { min-height: 34px; height: auto; padding: 5px 11px; text-align: left; }
+.box { margin-bottom: 10px; padding: 12px; border-radius: var(--r); background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--line); } .box header { display: flex; justify-content: space-between; align-items: center; } .problem { margin-top: 8px; padding: 10px; border-radius: 11px; background: #FFF5DF; border-left: 5px solid #E5A94A; font-size: 14px; } .problem.stop { background: #FFEDF1; border-color: var(--bad); } .problem .row { margin-top: 8px; } .problem .btn { min-height: 34px; height: auto; padding: 5px 11px; text-align: left; } .problem > b { font: 700 15px Fredoka, sans-serif; display: block; margin-bottom: 2px; }
 .todo, .ideas { margin: 8px 0; padding-left: 22px; } .todo li, .ideas li { margin: 5px 0; } .todo .done { color: var(--soft); text-decoration: line-through; } .todo .now { font-family: Fredoka, sans-serif; color: var(--berry); } .field { display: block; margin-top: 10px; } .lab { display: block; margin-bottom: 4px; font-size: 13px; color: var(--soft); } .field input, .field textarea, .field select, .num input { width: 100%; padding: 7px 9px; border: 1.5px solid var(--line); border-radius: 9px; background: #fff; } .field select { width: auto; }
 .seg { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: #F5E3CF; } .seg button { min-height: 32px; padding: 0 11px; border: 0; border-radius: 8px; background: none; font-size: 14px; } .seg .on { background: #fff; box-shadow: 0 1px 3px rgba(90,42,53,.25); } .dot { width: 30px; height: 30px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--line); } .dot.on { box-shadow: 0 0 0 3px var(--pick); } .chip { min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--mint); font-size: 13px; } .chip.on { background: var(--berry); color: #fff; } .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .num { font-size: 13px; } details.box > summary { padding: 0; } .big { font-size: 20px; min-width: 24px; text-align: center; } .tip { margin-top: 6px; }
 footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 14px; font-size: 13px; background: var(--cream); border-top: 1.5px solid var(--line); }
@@ -2634,7 +2634,7 @@ function makeZip(entries) {
    ========================================================================== */
 const Tutorial = (() => {
   const A = { x: 50, y: 64 }, B = { x: 50, y: 37 };
-  let i = -1, busy = false, nags = 0;
+  let i = -1, busy = false, nags = 0, aimed = null;
   const arc = () => cur().pieces.find(p => p.k === 'arc'), loop = () => cur().pieces.find(p => p.k === 'loop'), card = k => () => document.querySelector(`.card[data-key="${k}"]`);
   const around = p => { const s = toScreen(p.x, p.y), r = canvas.getBoundingClientRect(), d = (RING_R + 9) * view.scale; return { left: r.left + s.x - d, top: r.top + s.y - d, width: d * 2, height: d * 2 }; };
   // show: what glows. allow: what may be clicked. done: on this event, when this holds. auto: "Do it for me".
@@ -2664,8 +2664,14 @@ const Tutorial = (() => {
   }
   function enter() {
     const s = step(); nags = 0; busy = false; if (s.enter) s.enter(); const last = STEPS.length;
-    $('tourCard').replaceChildren(pic('popsy_wave', 'mascot'), el('div', null, el('span', { class: 'count' }, `Step ${i + 1} of ${last}`), el('p', { id: 'tourText' }, s.text), el('p', { class: 'nag', id: 'tourNag', hidden: true }, 'Click the glowing part.'), el('div', { class: 'row' }, s.next ? el('button', { class: 'btn small', onclick: go }, s.next, icon('next')) : el('button', { class: 'btn small quiet', onclick: () => s.auto() }, 'Do it for me'), el('button', { class: 'btn small quiet', onclick: () => stop(true) }, 'Skip the tutorial'))));
-    announce(`Step ${i + 1}. ${s.text}`); requestRender(); follow(); const t = s.show(); if (s.board) canvas.focus({ preventScroll: true }); if (t instanceof Element) { t.scrollIntoView({ block: 'nearest' }); const b = t.matches('button') ? t : t.querySelector('button'); if (b) b.focus({ preventScroll: true }); follow(); }
+    $('tourCard').replaceChildren(pic('popsy_wave', 'mascot'), el('div', null, el('span', { class: 'count' }, `Step ${i + 1} of ${last}`), el('p', { id: 'tourText' }, s.text), el('p', { class: 'nag', id: 'tourNag', hidden: true }, s.next ? `Click “${s.next}” to go on.` : 'Click the glowing part.'), el('div', { class: 'row' }, s.next ? el('button', { class: 'btn small', onclick: go }, s.next, icon('next')) : el('button', { class: 'btn small quiet', onclick: () => { s.auto(); if (step() === s && s.on !== 'solved') on(s.on); } }, 'Do it for me'), el('button', { class: 'btn small quiet', onclick: () => stop(true) }, 'Skip the tutorial'))));
+    announce(`Step ${i + 1}. ${s.text}`); requestRender(); follow(); aimed = null; aim(s);
+  }
+  // the part may not be drawn yet: follow() comes back here after each redraw until it is
+  function aim(s) {
+    const t = s.show(); if (!t) return; aimed = s;
+    if (s.board) canvas.focus({ preventScroll: true }); follow(); if (!(t instanceof Element)) return;
+    t.scrollIntoView({ block: 'nearest' }); const b = buttonOf(s, t); if (b) b.focus({ preventScroll: true }); follow();
   }
   function go() { if (i < 0) return; i++; if (i >= STEPS.length) finish(); else enter(); }
   function on(what) { const s = step(); if (!s || busy || s.on !== what || !s.ok()) { if (s) follow(); return; } busy = true; setTimeout(go, what === 'solved' ? 900 : 180); }
@@ -2675,9 +2681,12 @@ const Tutorial = (() => {
     openWindow('You made a level!', [el('div', { class: 'guide' }, pic('popsy_cheer', 'hero'), el('div', null, el('p', { class: 'lead' }, 'You built it, checked it and solved it. The first level of the real game is just like this.'), el('p', null, 'But a level that can be solved is not always a level worth solving. The next question is: does it make the player think?'), el('div', { class: 'col' },
       el('button', { class: 'btn big', onclick: () => { closeWindow(); setMode('build'); openGuide('rod'); } }, 'Next: make it harder with a stick'), el('button', { class: 'btn', onclick: () => { closeWindow(); openExample(EXAMPLES.findIndex(e => e._group === 'plan'), true); } }, icon('play'), 'Play a level that needs a plan'), el('button', { class: 'btn quiet', onclick: () => { closeWindow(); setMode('build'); } }, 'Build on my own'))))], 'wide');
   }
+  const buttonOf = (s, t) => (s.next ? $('tourCard').querySelector('button') : t.matches('button') ? t : t.querySelector('button'));
   function rectOf(t) { return t instanceof Element ? t.getBoundingClientRect() : t; }
   function follow() {
-    const s = step(); if (!s) return; const t = rectOf(s.show()); if (!t) return; const pad = 6, L = $('tourHole'), c = $('tourCard'), r = { l: t.left - pad, t: t.top - pad, w: t.width + pad * 2, h: t.height + pad * 2 };
+    const s = step(); if (!s) return; const part = s.show(), t = rectOf(part); if (!t) return; if (aimed !== s) return aim(s);
+    if (document.activeElement === document.body && part instanceof Element && !document.querySelector('dialog[open]')) { const b = buttonOf(s, part); if (b) b.focus({ preventScroll: true }); }   // the panel redrew itself under the keyboard
+    const pad = 6, L = $('tourHole'), c = $('tourCard'), r = { l: t.left - pad, t: t.top - pad, w: t.width + pad * 2, h: t.height + pad * 2 };
     Object.assign(L.style, { left: r.l + 'px', top: r.t + 'px', width: r.w + 'px', height: r.h + 'px' }); const cw = c.offsetWidth, ch = c.offsetHeight, W = innerWidth, H = innerHeight;
     // beside the glowing part where there is room, never on top of it
     const spots = [[r.l + r.w + 16, r.t + r.h / 2 - ch / 2], [r.l - cw - 16, r.t + r.h / 2 - ch / 2], [r.l + r.w / 2 - cw / 2, r.t + r.h + 14], [r.l + r.w / 2 - cw / 2, r.t - ch - 14]], fits = spots.find(([x, y], k) => (k < 2 ? x >= 8 && x + cw <= W - 8 : y >= 8 && y + ch <= H - 8)) || [W - cw - 8, H - ch - 8];
@@ -2686,7 +2695,7 @@ const Tutorial = (() => {
   // While a step waits, only its own part answers. Anything else gets a friendly pointer, not silence.
   function guard(e) {
     const s = step(); if (!s || e.target.closest('#tour') || e.target.closest('dialog')) return; const t = s.show();
-    if ((t instanceof Element && (t === e.target || t.contains(e.target)) && !e.target.closest('.ask')) || (s.board && e.target === canvas)) return;
+    if (!s.next && (t instanceof Element && (t === e.target || t.contains(e.target)) && !e.target.closest('.ask')) || (s.board && e.target === canvas)) return;
     e.preventDefault(); e.stopPropagation(); if (e.type === 'click') return; $('tourNag').hidden = false; const c = $('tourCard'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
   }
   for (const t of ['pointerdown', 'click']) window.addEventListener(t, guard, true);

@@ -4,7 +4,7 @@
    ========================================================================== */
 const Tutorial = (() => {
   const A = { x: 50, y: 64 }, B = { x: 50, y: 37 };
-  let i = -1, busy = false, nags = 0;
+  let i = -1, busy = false, nags = 0, aimed = null;
   const arc = () => cur().pieces.find(p => p.k === 'arc'), loop = () => cur().pieces.find(p => p.k === 'loop'), card = k => () => document.querySelector(`.card[data-key="${k}"]`);
   const around = p => { const s = toScreen(p.x, p.y), r = canvas.getBoundingClientRect(), d = (RING_R + 9) * view.scale; return { left: r.left + s.x - d, top: r.top + s.y - d, width: d * 2, height: d * 2 }; };
   // show: what glows. allow: what may be clicked. done: on this event, when this holds. auto: "Do it for me".
@@ -34,8 +34,14 @@ const Tutorial = (() => {
   }
   function enter() {
     const s = step(); nags = 0; busy = false; if (s.enter) s.enter(); const last = STEPS.length;
-    $('tourCard').replaceChildren(pic('popsy_wave', 'mascot'), el('div', null, el('span', { class: 'count' }, `Step ${i + 1} of ${last}`), el('p', { id: 'tourText' }, s.text), el('p', { class: 'nag', id: 'tourNag', hidden: true }, 'Click the glowing part.'), el('div', { class: 'row' }, s.next ? el('button', { class: 'btn small', onclick: go }, s.next, icon('next')) : el('button', { class: 'btn small quiet', onclick: () => s.auto() }, 'Do it for me'), el('button', { class: 'btn small quiet', onclick: () => stop(true) }, 'Skip the tutorial'))));
-    announce(`Step ${i + 1}. ${s.text}`); requestRender(); follow(); const t = s.show(); if (s.board) canvas.focus({ preventScroll: true }); if (t instanceof Element) { t.scrollIntoView({ block: 'nearest' }); const b = t.matches('button') ? t : t.querySelector('button'); if (b) b.focus({ preventScroll: true }); follow(); }
+    $('tourCard').replaceChildren(pic('popsy_wave', 'mascot'), el('div', null, el('span', { class: 'count' }, `Step ${i + 1} of ${last}`), el('p', { id: 'tourText' }, s.text), el('p', { class: 'nag', id: 'tourNag', hidden: true }, s.next ? `Click “${s.next}” to go on.` : 'Click the glowing part.'), el('div', { class: 'row' }, s.next ? el('button', { class: 'btn small', onclick: go }, s.next, icon('next')) : el('button', { class: 'btn small quiet', onclick: () => { s.auto(); if (step() === s && s.on !== 'solved') on(s.on); } }, 'Do it for me'), el('button', { class: 'btn small quiet', onclick: () => stop(true) }, 'Skip the tutorial'))));
+    announce(`Step ${i + 1}. ${s.text}`); requestRender(); follow(); aimed = null; aim(s);
+  }
+  // the part may not be drawn yet: follow() comes back here after each redraw until it is
+  function aim(s) {
+    const t = s.show(); if (!t) return; aimed = s;
+    if (s.board) canvas.focus({ preventScroll: true }); follow(); if (!(t instanceof Element)) return;
+    t.scrollIntoView({ block: 'nearest' }); const b = buttonOf(s, t); if (b) b.focus({ preventScroll: true }); follow();
   }
   function go() { if (i < 0) return; i++; if (i >= STEPS.length) finish(); else enter(); }
   function on(what) { const s = step(); if (!s || busy || s.on !== what || !s.ok()) { if (s) follow(); return; } busy = true; setTimeout(go, what === 'solved' ? 900 : 180); }
@@ -45,9 +51,12 @@ const Tutorial = (() => {
     openWindow('You made a level!', [el('div', { class: 'guide' }, pic('popsy_cheer', 'hero'), el('div', null, el('p', { class: 'lead' }, 'You built it, checked it and solved it. The first level of the real game is just like this.'), el('p', null, 'But a level that can be solved is not always a level worth solving. The next question is: does it make the player think?'), el('div', { class: 'col' },
       el('button', { class: 'btn big', onclick: () => { closeWindow(); setMode('build'); openGuide('rod'); } }, 'Next: make it harder with a stick'), el('button', { class: 'btn', onclick: () => { closeWindow(); openExample(EXAMPLES.findIndex(e => e._group === 'plan'), true); } }, icon('play'), 'Play a level that needs a plan'), el('button', { class: 'btn quiet', onclick: () => { closeWindow(); setMode('build'); } }, 'Build on my own'))))], 'wide');
   }
+  const buttonOf = (s, t) => (s.next ? $('tourCard').querySelector('button') : t.matches('button') ? t : t.querySelector('button'));
   function rectOf(t) { return t instanceof Element ? t.getBoundingClientRect() : t; }
   function follow() {
-    const s = step(); if (!s) return; const t = rectOf(s.show()); if (!t) return; const pad = 6, L = $('tourHole'), c = $('tourCard'), r = { l: t.left - pad, t: t.top - pad, w: t.width + pad * 2, h: t.height + pad * 2 };
+    const s = step(); if (!s) return; const part = s.show(), t = rectOf(part); if (!t) return; if (aimed !== s) return aim(s);
+    if (document.activeElement === document.body && part instanceof Element && !document.querySelector('dialog[open]')) { const b = buttonOf(s, part); if (b) b.focus({ preventScroll: true }); }   // the panel redrew itself under the keyboard
+    const pad = 6, L = $('tourHole'), c = $('tourCard'), r = { l: t.left - pad, t: t.top - pad, w: t.width + pad * 2, h: t.height + pad * 2 };
     Object.assign(L.style, { left: r.l + 'px', top: r.t + 'px', width: r.w + 'px', height: r.h + 'px' }); const cw = c.offsetWidth, ch = c.offsetHeight, W = innerWidth, H = innerHeight;
     // beside the glowing part where there is room, never on top of it
     const spots = [[r.l + r.w + 16, r.t + r.h / 2 - ch / 2], [r.l - cw - 16, r.t + r.h / 2 - ch / 2], [r.l + r.w / 2 - cw / 2, r.t + r.h + 14], [r.l + r.w / 2 - cw / 2, r.t - ch - 14]], fits = spots.find(([x, y], k) => (k < 2 ? x >= 8 && x + cw <= W - 8 : y >= 8 && y + ch <= H - 8)) || [W - cw - 8, H - ch - 8];
@@ -56,7 +65,7 @@ const Tutorial = (() => {
   // While a step waits, only its own part answers. Anything else gets a friendly pointer, not silence.
   function guard(e) {
     const s = step(); if (!s || e.target.closest('#tour') || e.target.closest('dialog')) return; const t = s.show();
-    if ((t instanceof Element && (t === e.target || t.contains(e.target)) && !e.target.closest('.ask')) || (s.board && e.target === canvas)) return;
+    if (!s.next && (t instanceof Element && (t === e.target || t.contains(e.target)) && !e.target.closest('.ask')) || (s.board && e.target === canvas)) return;
     e.preventDefault(); e.stopPropagation(); if (e.type === 'click') return; $('tourNag').hidden = false; const c = $('tourCard'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
   }
   for (const t of ['pointerdown', 'click']) window.addEventListener(t, guard, true);

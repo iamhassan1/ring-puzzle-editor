@@ -69,3 +69,13 @@ window.buildChecks = async () => {
   const d = document.querySelector('dialog[open]'); d && d.close();
   return out.join('\n');
 };
+// The whole tutorial with "Do it for me", watching that the card never covers the glowing part.
+window.tourCheck = async (upTo = 9) => {
+  const W = ms => new Promise(r => setTimeout(r, ms)), T = GummyEditor.Tutorial, log = []; T.start();
+  while (T.active && T.index < upTo) {
+    await W(600); const i = T.index, c = document.querySelector('#tourCard').getBoundingClientRect(), q = document.querySelector('#tourHole').style, [l, t, w, k] = [q.left, q.top, q.width, q.height].map(parseFloat), h = { left: l, top: t, right: l + w, bottom: t + k }, clear = c.right <= h.left || c.left >= h.right || c.bottom <= h.top || c.top >= h.bottom;
+    log.push(`${i + 1} ${clear ? 'ok' : 'COVERS'}${c.left < 0 || c.right > innerWidth || c.top < 0 || c.bottom > innerHeight ? ' OFFSCREEN' : ''}`);
+    document.querySelector('#tourCard .row .btn').click(); for (let n = 0; T.index === i; n++) { if (n > 15) return log.join(', ') + ' STUCK at ' + (i + 1); await W(100); }
+  }
+  await W(600); return `${innerWidth}x${innerHeight}: ${log.join(', ')}; now at ${T.index + 1}`;
+};
